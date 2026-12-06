@@ -30,7 +30,7 @@ export class NaiveBayesScamClassifier {
   private vocab = new Set<string>();
   private priorScam = 0.5;
   private priorBenign = 0.5;
-  private alpha = 0.45;
+  private alpha = 0.2;
 
   constructor(samples: DatasetSample[]) {
     this.train(samples);

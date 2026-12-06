@@ -12,10 +12,7 @@ const {
   sendAssistantMock,
   fetchHealthMock,
   fetchTestDiagnosticsMock,
-  fetchMlEvaluationMock,
-  fetchAuditLogsMock,
   scanMessageApiMock,
-  scanScreenshotApiMock,
   submitFeedbackMock,
 } = vi.hoisted(() => ({
   useAuthMock: vi.fn(),
@@ -25,10 +22,7 @@ const {
   sendAssistantMock: vi.fn(),
   fetchHealthMock: vi.fn(),
   fetchTestDiagnosticsMock: vi.fn(),
-  fetchMlEvaluationMock: vi.fn(),
-  fetchAuditLogsMock: vi.fn(),
   scanMessageApiMock: vi.fn(),
-  scanScreenshotApiMock: vi.fn(),
   submitFeedbackMock: vi.fn(),
 }));
 
@@ -49,21 +43,15 @@ vi.mock('../src/services/apiClient', () => ({
   sendAssistantMessageApi: sendAssistantMock,
   fetchHealthApi: fetchHealthMock,
   fetchTestDiagnosticsApi: fetchTestDiagnosticsMock,
-  fetchMlEvaluationApi: fetchMlEvaluationMock,
-  fetchAuditLogsApi: fetchAuditLogsMock,
   scanMessageApi: scanMessageApiMock,
-  scanScreenshotApi: scanScreenshotApiMock,
   scanUrlApi: vi.fn(),
   scanEmailApi: vi.fn(),
   submitDetectionFeedbackApi: submitFeedbackMock,
 }));
 
 import { ApiHealthMonitor } from '../src/components/ApiHealthMonitor';
-import { PerformanceAnalyticsPanel } from '../src/components/PerformanceAnalyticsPanel';
 import { ScanResultReport } from '../src/components/ScanResultReport';
-import { SecurityAuditLogPanel } from '../src/components/SecurityAuditLogPanel';
 import { TestCoverageDashboard } from '../src/components/TestCoverageDashboard';
-import { DashboardLayout } from '../src/layouts/DashboardLayout';
 import { AssistantPage } from '../src/pages/AssistantPage';
 import { DashboardPage } from '../src/pages/DashboardPage';
 import { ScanPlaygroundPage } from '../src/pages/ScanPlaygroundPage';
@@ -188,53 +176,6 @@ describe('React Workspace, Result Report, Assistant & Diagnostics UI Tests', () 
         { file: 'tests/riskEngine.test.ts', status: 'passed', passed: 6, failed: 0, skipped: 0, durationMs: 32 },
       ],
       notes: ['Metrics loaded from docs/test-results.json'],
-    });
-
-    fetchMlEvaluationMock.mockResolvedValue({
-      modelName: 'Multinomial Naive Bayes (Unicode Unigram + Bigram Laplace)',
-      splitMethod: 'grouped_by_source_and_category',
-      supportedLanguages: ['en', 'hi', 'ta'],
-      vocabularySize: 1200,
-      totalSamples: 96,
-      trainSamples: 72,
-      testSamples: 24,
-      accuracy: 0.9167,
-      precision: 0.9231,
-      recall: 0.9231,
-      f1Score: 0.9231,
-      falsePositiveRate: 0.0909,
-      falseNegativeRate: 0.0769,
-      confusionMatrix: { truePositives: 12, falsePositives: 1, trueNegatives: 10, falseNegatives: 1 },
-      byLanguage: {
-        en: { totalSamples: 56, testSamples: 14, accuracy: 0.9286, precision: 0.9, recall: 1, f1Score: 0.9474 },
-        hi: { totalSamples: 20, testSamples: 5, accuracy: 0.8, precision: 0.8, recall: 0.8, f1Score: 0.8 },
-        ta: { totalSamples: 20, testSamples: 5, accuracy: 1, precision: 1, recall: 1, f1Score: 1 },
-      },
-    });
-
-    fetchAuditLogsMock.mockResolvedValue({
-      logs: [
-        {
-          id: 'aud_1',
-          timestamp: '2026-12-06T06:00:00.000Z',
-          eventType: 'ssrf_blocked',
-          severity: 'critical',
-          route: '/api/scan/url',
-          statusCode: 400,
-          actorSummary: 'user_tes... (al***@example.com)',
-          detail: 'Blocked loopback address 127.0.0.1 by SSRF policy.',
-        },
-        {
-          id: 'aud_2',
-          timestamp: '2026-12-06T05:58:00.000Z',
-          eventType: 'auth_failure',
-          severity: 'warning',
-          route: '/api/scan/message',
-          statusCode: 401,
-          actorSummary: 'unauthenticated',
-          detail: 'Invalid or expired Firebase ID token.',
-        },
-      ],
     });
   });
 
@@ -394,57 +335,6 @@ describe('React Workspace, Result Report, Assistant & Diagnostics UI Tests', () 
       expect(screen.getByText('Google Safe Browsing API')).toBeInTheDocument();
       expect(screen.getByText('tests/riskEngine.test.ts')).toBeInTheDocument();
       expect(screen.getByText('100.0%')).toBeInTheDocument();
-    });
-  });
-
-  it('hides Developer Dashboard nav link from ordinary users and reveals it for verified developers', () => {
-    useAuthMock.mockReturnValueOnce({
-      ...useAuthMock(),
-      isDeveloper: false,
-    });
-    const { unmount } = render(
-      <DashboardLayout activePage="dashboard" onNavigate={vi.fn()} language="en" onLanguageChange={vi.fn()}>
-        <div>User View</div>
-      </DashboardLayout>
-    );
-    expect(screen.queryByText('Developer Dashboard')).not.toBeInTheDocument();
-    unmount();
-
-    useAuthMock.mockReturnValueOnce({
-      ...useAuthMock(),
-      isDeveloper: true,
-    });
-    render(
-      <DashboardLayout activePage="dashboard" onNavigate={vi.fn()} language="en" onLanguageChange={vi.fn()}>
-        <div>Dev View</div>
-      </DashboardLayout>
-    );
-    expect(screen.getByText('Developer Dashboard')).toBeInTheDocument();
-  });
-
-  it('PerformanceAnalyticsPanel, SecurityAuditLogPanel, and OCR Playground sample render and function', async () => {
-    scanScreenshotApiMock.mockResolvedValueOnce({ ...REPORT_SAMPLE, inputType: 'screenshot' });
-
-    render(
-      <div>
-        <PerformanceAnalyticsPanel />
-        <SecurityAuditLogPanel />
-        <ScanPlaygroundPage language="en" />
-      </div>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText('91.7%')).toBeInTheDocument();
-      expect(screen.getByText('True Positives (TP)')).toBeInTheDocument();
-      expect(screen.getByText(/Blocked loopback address 127.0.0.1/i)).toBeInTheDocument();
-    });
-
-    // Test OCR sample selection and live execution
-    fireEvent.click(screen.getByText('Synthetic Screenshot OCR Sample'));
-    fireEvent.click(screen.getByRole('button', { name: /Execute Live Test Scan/i }));
-
-    await waitFor(() => {
-      expect(scanScreenshotApiMock).toHaveBeenCalledTimes(1);
     });
   });
 });

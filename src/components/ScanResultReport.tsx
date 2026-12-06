@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   CheckCircle2,
   CheckSquare,
-  Download,
   ExternalLink,
   Globe,
   Info,
@@ -14,10 +13,8 @@ import {
   ShieldCheck,
   Square,
 } from 'lucide-react';
-import { useAccessibility } from '../hooks/useAccessibility';
 import type { RiskLevel, ScamAnalysisResponse } from '../types/scam';
 import { RISK_LABELS_BY_LANG, RISK_META } from '../utils/i18n';
-import { generateScanPdfReport } from '../utils/pdfReport';
 import { DetectionEvidenceViewer } from './DetectionEvidenceViewer';
 import { DetectionFeedbackPanel } from './DetectionFeedbackPanel';
 
@@ -77,7 +74,6 @@ export function ScanResultReport({
   onAskAssistant?: (summaryContext: string) => void;
   onToggleRecommendation?: (index: number, nextCompleted: boolean) => void;
 }) {
-  const { a11y } = useAccessibility();
   const meta = RISK_META[result.riskLevel];
   const localizedRiskLabel = RISK_LABELS_BY_LANG[result.language]?.[result.riskLevel] || meta.label;
   const [checkedSteps, setCheckedSteps] = useState<Record<number, boolean>>({});
@@ -96,26 +92,6 @@ export function ScanResultReport({
 
   return (
     <div className="space-y-6">
-      {a11y.simplifiedMode && (
-        <div className="bg-[#0B1222] border border-cyan-500/50 rounded-xl p-6 space-y-3">
-          <div className="text-xs font-mono text-cyan-400 uppercase">Easy-Read Plain Summary</div>
-          <div className="text-lg font-semibold text-slate-100">
-            {localizedRiskLabel} ({result.riskScore}/100) — {result.scamCategory}
-          </div>
-          <p className="text-base text-slate-200 leading-relaxed">
-            {result.explainableBreakdown.whySuspicious}
-          </p>
-          <div className="border-t border-slate-800 pt-3 space-y-1.5">
-            <div className="text-xs font-semibold text-emerald-400">Top Simple Steps:</div>
-            <ul className="space-y-1 text-sm text-slate-200 list-disc pl-5">
-              {result.recommendedActions.slice(0, 3).map((act, idx) => (
-                <li key={idx}>{act}</li>
-              ))}
-            </ul>
-          </div>
-        </div>
-      )}
-
       {/* Primary Risk Assessment & TrustScore Header */}
       <div className={`bg-[#0B1222] border ${meta.borderColor} rounded-xl p-6`}>
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -289,30 +265,20 @@ export function ScanResultReport({
           <h3 className="text-base font-semibold text-slate-100">
             Explainable AI Assessment
           </h3>
-          <div className="flex flex-wrap items-center gap-2">
+          {onAskAssistant && (
             <button
               type="button"
-              onClick={() => void generateScanPdfReport(result, { savedScanId })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#070C18] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() =>
+                onAskAssistant(
+                  `Scan type: ${result.inputType}, Risk Score: ${result.riskScore}/100 (${result.riskLevel}), Category: ${result.scamCategory}. Summary: ${result.summary}`
+                )
+              }
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-medium transition-colors cursor-pointer"
             >
-              <Download className="w-3.5 h-3.5 text-cyan-400" />
-              Download PDF Report
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              Discuss in AI Assistant
             </button>
-            {onAskAssistant && (
-              <button
-                type="button"
-                onClick={() =>
-                  onAskAssistant(
-                    `Scan type: ${result.inputType}, Risk Score: ${result.riskScore}/100 (${result.riskLevel}), Category: ${result.scamCategory}. Summary: ${result.summary}`
-                  )
-                }
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <MessageSquarePlus className="w-3.5 h-3.5" />
-                Discuss in AI Assistant
-              </button>
-            )}
-          </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 border-t border-slate-800/80 pt-5">
@@ -433,120 +399,6 @@ export function ScanResultReport({
           </div>
         </div>
       </div>
-
-      {/* Phase 3 Forensics: Scam Pattern Families, Brand Impersonation, QR & Document Metadata */}
-      {(result.signalBreakdown.matchedPatternFamilies?.length ||
-        result.signalBreakdown.brandImpersonations?.length ||
-        result.qrDetails ||
-        result.documentDetails) && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {result.signalBreakdown.matchedPatternFamilies &&
-            result.signalBreakdown.matchedPatternFamilies.length > 0 && (
-              <div className="bg-[#0B1222] border border-slate-800 rounded-xl p-6 space-y-3">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  Scam Pattern Families Matched ({result.signalBreakdown.matchedPatternFamilies.length})
-                </h3>
-                <div className="divide-y divide-slate-800/80 border-t border-slate-800/80">
-                  {result.signalBreakdown.matchedPatternFamilies.map((fam) => (
-                    <div key={fam.id} className="py-2.5 space-y-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-cyan-300">{fam.name}</span>
-                        <span className="font-mono tabular-nums text-slate-400">
-                          {Math.round(fam.confidence * 100)}% match
-                        </span>
-                      </div>
-                      <p className="text-slate-400">{fam.explanation}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-          {result.signalBreakdown.brandImpersonations &&
-            result.signalBreakdown.brandImpersonations.length > 0 && (
-              <div className="bg-[#0B1222] border border-slate-800 rounded-xl p-6 space-y-3">
-                <h3 className="text-sm font-semibold text-slate-100">
-                  Brand & Authority Verification ({result.signalBreakdown.brandImpersonations.length})
-                </h3>
-                <div className="divide-y divide-slate-800/80 border-t border-slate-800/80">
-                  {result.signalBreakdown.brandImpersonations.map((b, idx) => (
-                    <div key={idx} className="py-2.5 space-y-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-100">{b.claimedBrand}</span>
-                        <span
-                          className={`font-mono uppercase ${
-                            b.status === 'mismatch' || b.status === 'lookalike'
-                              ? 'text-red-400'
-                              : b.status === 'official_match'
-                                ? 'text-emerald-400'
-                                : 'text-slate-400'
-                          }`}
-                        >
-                          {b.status.replace('_', ' ')}
-                        </span>
-                      </div>
-                      <p className="text-slate-400">{b.explanation}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-          {result.qrDetails && (
-            <div className="bg-[#0B1222] border border-cyan-500/30 rounded-xl p-6 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-100">Decoded QR Payload</h3>
-                <span className="text-xs font-mono text-cyan-300 uppercase">
-                  {result.qrDetails.payloadType}
-                </span>
-              </div>
-              <div className="bg-[#070C18] border border-slate-800 rounded-lg p-3 text-xs font-mono text-slate-200 break-all">
-                {result.qrDetails.decodedPayload}
-              </div>
-              {result.qrDetails.upiDetails && (
-                <dl className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div>
-                    <dt className="text-slate-500">UPI Payee</dt>
-                    <dd className="text-slate-200 break-all">
-                      {result.qrDetails.upiDetails.payeeAddress || 'N/A'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-slate-500">Amount</dt>
-                    <dd className="text-amber-300">
-                      {result.qrDetails.upiDetails.amount || 'Open / User-entered'}
-                    </dd>
-                  </div>
-                </dl>
-              )}
-              <p className="text-[11px] text-emerald-300">{result.qrDetails.neverOpenedNotice}</p>
-            </div>
-          )}
-
-          {result.documentDetails && (
-            <div className="bg-[#0B1222] border border-slate-800 rounded-xl p-6 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-100">Document & Invoice Forensics</h3>
-                <span className="text-xs font-mono text-slate-400">
-                  {result.documentDetails.extractionMethod}
-                </span>
-              </div>
-              <div className="text-xs font-mono text-slate-400">
-                File: {result.documentDetails.fileName} · {result.documentDetails.extractedLength} chars
-              </div>
-              {result.documentDetails.anomalies.length > 0 ? (
-                <ul className="space-y-1.5 text-xs text-amber-200 list-disc pl-4">
-                  {result.documentDetails.anomalies.map((anom, idx) => (
-                    <li key={idx}>{anom}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-xs text-slate-400">No invoice payment-rail anomalies flagged.</p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
 
       {/* URL Safe Sandbox Inspection & External Reputation */}
       {(result.urlInspection || result.externalChecks.results.length > 0) && (

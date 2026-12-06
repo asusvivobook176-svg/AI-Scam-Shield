@@ -105,7 +105,7 @@ service cloud.firestore {
         && isValidId(data.userId)
         && data.userId == request.auth.uid
         && data.inputType is string
-        && data.inputType in ['message', 'url', 'email', 'screenshot', 'qr', 'document', 'transcript']
+        && data.inputType in ['message', 'url', 'email', 'screenshot']
         && data.scamCategory is string
         && data.scamCategory.size() >= 1
         && data.scamCategory.size() <= 80
@@ -242,54 +242,6 @@ service cloud.firestore {
         && data.content.size() >= 1
         && data.content.size() <= 6000
         && data.createdAt is timestamp;
-    }
-
-    function isValidSafetyChecklist(data, userId) {
-      return data.keys().hasAll([
-          'userId', 'completedItemIds', 'alertCategories', 'highRiskAlertsEnabled', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'userId', 'completedItemIds', 'alertCategories', 'highRiskAlertsEnabled', 'updatedAt'
-        ])
-        && data.userId is string
-        && isValidId(data.userId)
-        && data.userId == userId
-        && data.userId == request.auth.uid
-        && data.completedItemIds is list
-        && data.completedItemIds.size() <= 30
-        && (data.completedItemIds.size() == 0 || data.completedItemIds[0] is string)
-        && data.alertCategories is list
-        && data.alertCategories.size() <= 15
-        && (data.alertCategories.size() == 0 || data.alertCategories[0] is string)
-        && data.highRiskAlertsEnabled is bool
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidFamilySafetyProfile(data) {
-      return data.keys().hasAll([
-          'userId', 'memberAlias', 'roleLabel', 'consentConfirmed',
-          'completedModulesCount', 'createdAt', 'updatedAt'
-        ])
-        && data.keys().hasOnly([
-          'userId', 'memberAlias', 'roleLabel', 'consentConfirmed',
-          'completedModulesCount', 'notes', 'createdAt', 'updatedAt'
-        ])
-        && data.userId is string
-        && isValidId(data.userId)
-        && data.userId == request.auth.uid
-        && data.memberAlias is string
-        && data.memberAlias.size() >= 1
-        && data.memberAlias.size() <= 80
-        && data.roleLabel is string
-        && data.roleLabel in ['senior', 'teen', 'parent', 'dependent']
-        && data.consentConfirmed is bool
-        && data.consentConfirmed == true
-        && data.completedModulesCount is int
-        && data.completedModulesCount >= 0
-        && data.completedModulesCount <= 50
-        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
-        && data.createdAt is timestamp
-        && data.updatedAt is timestamp;
     }
 
     function isScanOwner(scanId) {
@@ -448,45 +400,6 @@ service cloud.firestore {
         allow delete: if isValidId(sessionId) && isValidId(messageId)
           && isVerifiedUser() && existing().userId == request.auth.uid && isChatOwner(sessionId);
       }
-    }
-
-    match /safety_checklists/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if false;
-      allow create: if isValidId(userId)
-        && isOwner(userId)
-        && isValidSafetyChecklist(incoming(), userId)
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(userId)
-        && isOwner(userId)
-        && isValidSafetyChecklist(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'completedItemIds', 'alertCategories', 'highRiskAlertsEnabled', 'updatedAt'
-        ]);
-      allow delete: if isValidId(userId) && isOwner(userId);
-    }
-
-    match /family_safety_profiles/{profileId} {
-      allow get: if isValidId(profileId) && isVerifiedUser() && existing().userId == request.auth.uid;
-      allow list: if isVerifiedUser() && existing().userId == request.auth.uid;
-      allow create: if isValidId(profileId)
-        && isVerifiedUser()
-        && isValidFamilySafetyProfile(incoming())
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isValidId(profileId)
-        && isVerifiedUser()
-        && isValidFamilySafetyProfile(incoming())
-        && existing().userId == request.auth.uid
-        && incoming().userId == existing().userId
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'memberAlias', 'roleLabel', 'consentConfirmed', 'completedModulesCount', 'notes', 'updatedAt'
-        ]);
-      allow delete: if isValidId(profileId) && isVerifiedUser() && existing().userId == request.auth.uid;
     }
   }
 }

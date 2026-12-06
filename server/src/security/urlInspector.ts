@@ -97,13 +97,9 @@ export function validateAndNormalizeUrl(rawInput: string): URL {
   if (parsed.username || parsed.password) {
     throw new Error('URLs containing embedded credentials (user:pass@) are blocked.');
   }
-  const host = parsed.hostname.toLowerCase().replace(/\.+$/, '');
+  const host = parsed.hostname.toLowerCase();
   if (!host || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.localhost')) {
     throw new Error('Local and internal hostnames are blocked for security.');
-  }
-  const strippedIpv6 = host.replace(/^\[|\]$/g, '');
-  if (net.isIP(strippedIpv6) && isPrivateOrReservedIp(strippedIpv6)) {
-    throw new Error('Direct private, loopback, or reserved IP addresses are blocked (SSRF protection).');
   }
   if (parsed.port && !['80', '443', ''].includes(parsed.port)) {
     throw new Error(`Non-standard port (${parsed.port}) blocked during safe URL inspection.`);

@@ -15,12 +15,9 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import type {
-  FamilyMemberRole,
-  FamilySafetyProfileRecord,
   IndicatorSeverity,
   PersistedScanRecord,
   RegionCode,
-  SafetyChecklistState,
   ScamAnalysisResponse,
   SupportedLanguage,
   UserSettingsData,
@@ -258,146 +255,6 @@ export async function saveScanToFirestore(
   }
 }
 
-const DEMO_FAMILY_KEY = 'scam_shield_demo_family_v1';
-
-export async function listFamilyProfiles(uid: string): Promise<FamilySafetyProfileRecord[]> {
-  if (uid === 'demo_evaluator') {
-    try {
-      const raw = localStorage.getItem(DEMO_FAMILY_KEY);
-      return raw ? (JSON.parse(raw) as FamilySafetyProfileRecord[]) : [];
-    } catch {
-      return [];
-    }
-  }
-  const path = 'family_safety_profiles';
-  try {
-    const q = query(collection(db, 'family_safety_profiles'), where('userId', '==', uid), limit(25));
-    const snap = await getDocs(q);
-    return snap.docs
-      .map((d) => {
-        const data = d.data();
-        const createdAt = data.createdAt?.toDate ? data.createdAt.toDate().toISOString() : new Date().toISOString();
-        const updatedAt = data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : createdAt;
-        return {
-          id: d.id,
-          userId: String(data.userId),
-          memberAlias: String(data.memberAlias),
-          roleLabel: data.roleLabel as FamilyMemberRole,
-          consentConfirmed: Boolean(data.consentConfirmed),
-          completedModulesCount: Number(data.completedModulesCount) || 0,
-          ...(data.notes ? { notes: String(data.notes) } : {}),
-          createdAt,
-          updatedAt,
-        };
-      })
-      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
-}
-
-export async function saveFamilyProfile(
-  uid: string,
-  input: {
-    id?: string;
-    memberAlias: string;
-    roleLabel: FamilyMemberRole;
-    consentConfirmed: boolean;
-    completedModulesCount: number;
-    notes?: string;
-  }
-): Promise<FamilySafetyProfileRecord> {
-  if (!input.consentConfirmed) {
-    throw new Error('Explicit consent confirmation is required before storing a family safety profile.');
-  }
-  const cleanAlias = clampStr(input.memberAlias, 80, 'Family Member');
-  const cleanCount = Math.min(50, Math.max(0, Math.round(input.completedModulesCount || 0)));
-  const cleanNotes = input.notes?.trim() ? clampStr(input.notes, 300) : undefined;
-  const nowIso = new Date().toISOString();
-
-  if (uid === 'demo_evaluator') {
-    const existing = await listFamilyProfiles(uid);
-    const id = input.id || makeId('demo_fam');
-    const prev = existing.find((p) => p.id === id);
-    const record: FamilySafetyProfileRecord = {
-      id,
-      userId: uid,
-      memberAlias: cleanAlias,
-      roleLabel: input.roleLabel,
-      consentConfirmed: true,
-      completedModulesCount: cleanCount,
-      ...(cleanNotes ? { notes: cleanNotes } : {}),
-      createdAt: prev?.createdAt || nowIso,
-      updatedAt: nowIso,
-    };
-    const next = [record, ...existing.filter((p) => p.id !== id)].slice(0, 25);
-    try {
-      localStorage.setItem(DEMO_FAMILY_KEY, JSON.stringify(next));
-    } catch {
-      // Ignore
-    }
-    return record;
-  }
-
-  const profileId = input.id || makeId('fam');
-  const path = `family_safety_profiles/${profileId}`;
-  try {
-    const ref = doc(db, 'family_safety_profiles', profileId);
-    if (!input.id) {
-      await setDoc(ref, {
-        userId: uid,
-        memberAlias: cleanAlias,
-        roleLabel: input.roleLabel,
-        consentConfirmed: true,
-        completedModulesCount: cleanCount,
-        ...(cleanNotes ? { notes: cleanNotes } : {}),
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        memberAlias: cleanAlias,
-        roleLabel: input.roleLabel,
-        consentConfirmed: true,
-        completedModulesCount: cleanCount,
-        ...(cleanNotes !== undefined ? { notes: cleanNotes } : {}),
-        updatedAt: serverTimestamp(),
-      });
-    }
-    return {
-      id: profileId,
-      userId: uid,
-      memberAlias: cleanAlias,
-      roleLabel: input.roleLabel,
-      consentConfirmed: true,
-      completedModulesCount: cleanCount,
-      ...(cleanNotes ? { notes: cleanNotes } : {}),
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export async function deleteFamilyProfile(uid: string, profileId: string): Promise<void> {
-  if (uid === 'demo_evaluator') {
-    const existing = await listFamilyProfiles(uid);
-    try {
-      localStorage.setItem(DEMO_FAMILY_KEY, JSON.stringify(existing.filter((p) => p.id !== profileId)));
-    } catch {
-      // Ignore
-    }
-    return;
-  }
-  const path = `family_safety_profiles/${profileId}`;
-  try {
-    await deleteDoc(doc(db, 'family_safety_profiles', profileId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
-}
-
 export async function listUserScansFromFirestore(uid: string): Promise<PersistedScanRecord[]> {
   if (uid === 'demo_evaluator') {
     return readDemoScans().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -569,24 +426,6 @@ export async function createOrLoadChatSession(
   uid: string,
   language: SupportedLanguage
 ): Promise<{ sessionId: string; messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }> }> {
-  if (uid === 'demo_evaluator') {
-    const sessions = readDemoChatSessions();
-    if (sessions.length > 0) {
-      const latest = sessions[0];
-      return {
-        sessionId: latest.sessionId,
-        messages: latest.messages.map(({ id, role, content }) => ({ id, role, content })),
-      };
-    }
-    const created: DemoChatSession = {
-      sessionId: makeId('demo_chat'),
-      language,
-      updatedAt: new Date().toISOString(),
-      messages: [],
-    };
-    writeDemoChatSessions([created]);
-    return { sessionId: created.sessionId, messages: [] };
-  }
   const path = 'chat_sessions';
   try {
     const q = query(
@@ -669,28 +508,6 @@ export async function appendChatMessages(
   assistantText: string,
   language: SupportedLanguage
 ): Promise<void> {
-  if (uid === 'demo_evaluator') {
-    const sessions = readDemoChatSessions();
-    const existing = sessions.find((s) => s.sessionId === sessionId) ?? {
-      sessionId,
-      language,
-      updatedAt: new Date().toISOString(),
-      messages: [],
-    };
-    const nextMessages: DemoChatSession['messages'] = [
-      ...existing.messages,
-      { id: makeId('msg_u'), role: 'user' as const, content: clampStr(userText, 6000, 'Question') },
-      { id: makeId('msg_a'), role: 'assistant' as const, content: clampStr(assistantText, 6000, 'Guidance provided.') },
-    ].slice(-50);
-    const updated: DemoChatSession = {
-      ...existing,
-      language,
-      updatedAt: new Date().toISOString(),
-      messages: nextMessages,
-    };
-    writeDemoChatSessions([updated, ...sessions.filter((s) => s.sessionId !== sessionId)]);
-    return;
-  }
   const path = `chat_sessions/${sessionId}/messages`;
   try {
     const batch = writeBatch(db);
@@ -724,20 +541,6 @@ export async function startNewChatSession(
   uid: string,
   language: SupportedLanguage
 ): Promise<string> {
-  if (uid === 'demo_evaluator') {
-    const sessionId = makeId('demo_chat');
-    const sessions = readDemoChatSessions();
-    writeDemoChatSessions([
-      {
-        sessionId,
-        language,
-        updatedAt: new Date().toISOString(),
-        messages: [],
-      },
-      ...sessions,
-    ]);
-    return sessionId;
-  }
   const sessionId = makeId('chat');
   const path = `chat_sessions/${sessionId}`;
   try {
@@ -769,31 +572,6 @@ export async function fetchCommonIndicatorsForScans(
   if (!targetScans.length) return [];
 
   const counts = new Map<string, AggregatedWarningIndicator>();
-
-  if (uid === 'demo_evaluator') {
-    const storedById = new Map(readDemoScans().map((s) => [s.id, s]));
-    for (const scan of targetScans) {
-      const inds = scan.indicators ?? storedById.get(scan.id)?.indicators ?? [];
-      for (const ind of inds.slice(0, 15)) {
-        const name = String(ind.name || 'Suspicious Signal').trim();
-        const severity = (ind.severity as IndicatorSeverity) || 'medium';
-        const sourceLayer = String(ind.sourceLayer || 'rule');
-        const existing = counts.get(name);
-        if (existing) {
-          existing.count += 1;
-          if (severityRank[severity] > severityRank[existing.severity]) {
-            existing.severity = severity;
-          }
-        } else {
-          counts.set(name, { name, count: 1, severity, sourceLayer });
-        }
-      }
-    }
-    return Array.from(counts.values())
-      .sort((a, b) => b.count - a.count || severityRank[b.severity] - severityRank[a.severity])
-      .slice(0, 8);
-  }
-
   const snaps = await Promise.all(
     targetScans.map((scan) =>
       getDocs(
@@ -868,31 +646,6 @@ export async function deleteSingleDoc(col: string, id: string): Promise<void> {
 
 const DEMO_SCANS_KEY = 'scam_shield_demo_scans_v1';
 const DEMO_SETTINGS_KEY = 'scam_shield_demo_settings_v1';
-const DEMO_CHAT_SESSIONS_KEY = 'scam_shield_demo_chats_v1';
-
-interface DemoChatSession {
-  sessionId: string;
-  language: SupportedLanguage;
-  updatedAt: string;
-  messages: Array<{ id: string; role: 'user' | 'assistant'; content: string }>;
-}
-
-function readDemoChatSessions(): DemoChatSession[] {
-  try {
-    const raw = localStorage.getItem(DEMO_CHAT_SESSIONS_KEY);
-    return raw ? (JSON.parse(raw) as DemoChatSession[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeDemoChatSessions(sessions: DemoChatSession[]): void {
-  try {
-    localStorage.setItem(DEMO_CHAT_SESSIONS_KEY, JSON.stringify(sessions.slice(0, 10)));
-  } catch {
-    // Ignore storage quota errors in ephemeral demo sandbox
-  }
-}
 
 export function readDemoScans(): PersistedScanRecord[] {
   try {
@@ -935,99 +688,3 @@ export function writeDemoSettings(settings: UserSettingsData): void {
     // Ignore
   }
 }
-
-const DEMO_CHECKLIST_KEY = 'scam_shield_demo_checklist_v1';
-
-export async function readSafetyChecklist(uid: string): Promise<SafetyChecklistState> {
-  const defaultState: SafetyChecklistState = {
-    userId: uid,
-    completedItemIds: [],
-    alertCategories: ['UPI & Banking', 'KYC & Authority Impersonation', 'Fake Jobs & Loans'],
-    highRiskAlertsEnabled: true,
-  };
-
-  if (uid === 'demo_evaluator') {
-    try {
-      const raw = localStorage.getItem(DEMO_CHECKLIST_KEY);
-      if (raw) {
-        return { ...defaultState, ...(JSON.parse(raw) as Partial<SafetyChecklistState>), userId: uid };
-      }
-    } catch {
-      // Ignore
-    }
-    return defaultState;
-  }
-
-  const path = `safety_checklists/${uid}`;
-  try {
-    const snap = await getDoc(doc(db, 'safety_checklists', uid));
-    if (!snap.exists()) return defaultState;
-    const data = snap.data();
-    return {
-      userId: uid,
-      completedItemIds: Array.isArray(data.completedItemIds)
-        ? data.completedItemIds.map((x: unknown) => String(x)).slice(0, 30)
-        : [],
-      alertCategories: Array.isArray(data.alertCategories)
-        ? data.alertCategories.map((x: unknown) => String(x)).slice(0, 15)
-        : defaultState.alertCategories,
-      highRiskAlertsEnabled: Boolean(data.highRiskAlertsEnabled ?? true),
-      updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate().toISOString() : undefined,
-    };
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
-  }
-}
-
-export async function saveSafetyChecklist(
-  uid: string,
-  state: Omit<SafetyChecklistState, 'userId' | 'updatedAt'>
-): Promise<void> {
-  const cleanItems = Array.from(new Set(state.completedItemIds.map((id) => clampStr(id, 60)).filter(Boolean))).slice(0, 30);
-  const cleanCategories = Array.from(
-    new Set(state.alertCategories.map((cat) => clampStr(cat, 60)).filter(Boolean))
-  ).slice(0, 15);
-
-  if (uid === 'demo_evaluator') {
-    try {
-      localStorage.setItem(
-        DEMO_CHECKLIST_KEY,
-        JSON.stringify({
-          userId: uid,
-          completedItemIds: cleanItems,
-          alertCategories: cleanCategories,
-          highRiskAlertsEnabled: Boolean(state.highRiskAlertsEnabled),
-          updatedAt: new Date().toISOString(),
-        })
-      );
-    } catch {
-      // Ignore
-    }
-    return;
-  }
-
-  const path = `safety_checklists/${uid}`;
-  try {
-    const ref = doc(db, 'safety_checklists', uid);
-    const existingSnap = await getDoc(ref);
-    if (!existingSnap.exists()) {
-      await setDoc(ref, {
-        userId: uid,
-        completedItemIds: cleanItems,
-        alertCategories: cleanCategories,
-        highRiskAlertsEnabled: Boolean(state.highRiskAlertsEnabled),
-        updatedAt: serverTimestamp(),
-      });
-    } else {
-      await updateDoc(ref, {
-        completedItemIds: cleanItems,
-        alertCategories: cleanCategories,
-        highRiskAlertsEnabled: Boolean(state.highRiskAlertsEnabled),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-

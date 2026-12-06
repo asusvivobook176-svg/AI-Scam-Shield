@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, Save, Trash2 } from 'lucide-react';
+import { ApiHealthMonitor } from '../components/ApiHealthMonitor';
 import { AuthGateCard } from '../components/AuthGateCard';
-import { useAccessibility } from '../hooks/useAccessibility';
 import { useAuth } from '../hooks/useAuth';
 import { clearAllUserScans } from '../services/firestoreService';
 import type { RegionCode, SupportedLanguage } from '../types/scam';
@@ -13,8 +13,7 @@ export function SettingsProfilePage({
   language: SupportedLanguage;
   onLanguageChange: (lang: SupportedLanguage) => void;
 }) {
-  const { user, settings, updateSettings, isDemoSession } = useAuth();
-  const { a11y, setLargeText, setHighContrast, setSimplifiedMode } = useAccessibility();
+  const { user, settings, updateSettings } = useAuth();
   const [region, setRegion] = useState<RegionCode>(settings.region);
   const [preferredLanguage, setPreferredLanguage] = useState<SupportedLanguage>(settings.preferredLanguage);
   const [retentionDays, setRetentionDays] = useState<number>(settings.dataRetentionDays);
@@ -99,7 +98,7 @@ export function SettingsProfilePage({
           </div>
           <div className="text-xs font-mono text-slate-400">{user.email}</div>
           <div className="text-xs text-slate-500 mt-1">
-            {isDemoSession ? 'Offline Demo Sandbox' : 'Verified Google Account'} · UID {user.uid.slice(0, 12)}...
+            Verified Google Account · UID {user.uid.slice(0, 12)}...
           </div>
         </div>
       </div>
@@ -218,53 +217,8 @@ export function SettingsProfilePage({
         </button>
       </form>
 
-      {/* Accessibility & Simplified Reading Mode */}
-      <div className="bg-[#0B1222] border border-slate-800 rounded-xl p-6 space-y-4">
-        <div className="space-y-1">
-          <h2 className="text-base font-semibold text-slate-100">Accessibility & Simplified Mode</h2>
-          <p className="text-xs text-slate-400">
-            Tailor font sizing, contrast ratios, and plain-language scan explanations for comfortable reading.
-          </p>
-        </div>
-        <div className="space-y-3">
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={a11y.largeText}
-              onChange={(e) => setLargeText(e.target.checked)}
-              className="mt-1 accent-cyan-500"
-            />
-            <div>
-              <div className="text-sm font-medium text-slate-200">Large Text Mode (+12.5% base scale)</div>
-              <div className="text-xs text-slate-400">Scales interface typography for easier reading across screens.</div>
-            </div>
-          </label>
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={a11y.highContrast}
-              onChange={(e) => setHighContrast(e.target.checked)}
-              className="mt-1 accent-cyan-500"
-            />
-            <div>
-              <div className="text-sm font-medium text-slate-200">High Contrast Theme & Strong Focus Borders</div>
-              <div className="text-xs text-slate-400">Enhances surface boundaries, text luminance, and keyboard focus outlines.</div>
-            </div>
-          </label>
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={a11y.simplifiedMode}
-              onChange={(e) => setSimplifiedMode(e.target.checked)}
-              className="mt-1 accent-cyan-500"
-            />
-            <div>
-              <div className="text-sm font-medium text-slate-200">Simplified Easy-Read Explanations</div>
-              <div className="text-xs text-slate-400">Shows an upfront plain-language summary and top 3 steps above detailed technical telemetry.</div>
-            </div>
-          </label>
-        </div>
-      </div>
+      {/* Live API & Service Health Monitor */}
+      <ApiHealthMonitor />
 
       {/* Privacy & Data Deletion */}
       <div className="bg-[#0B1222] border border-red-500/30 rounded-xl p-6 space-y-4">

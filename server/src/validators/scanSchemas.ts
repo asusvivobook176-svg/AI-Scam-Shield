@@ -26,13 +26,6 @@ export const EmailScanRequestSchema = z.object({
   redactSensitive: z.boolean().default(true),
 });
 
-export const TranscriptScanRequestSchema = z.object({
-  transcript: z.string().trim().min(15, 'Call transcript must be at least 15 characters.').max(20000, 'Transcript exceeds 20,000 character limit.'),
-  callerClaimedRole: z.string().trim().max(120, 'Caller claimed role exceeds 120 characters.').default(''),
-  language: SupportedLanguageSchema,
-  redactSensitive: z.boolean().default(true),
-});
-
 export const AssistantChatRequestSchema = z.object({
   message: z.string().trim().min(2, 'Please enter a question.').max(4000, 'Message exceeds 4,000 character limit.'),
   history: z.array(
@@ -46,19 +39,9 @@ export const AssistantChatRequestSchema = z.object({
   attachedScanSummary: z.string().max(1500).optional(),
 });
 
-export const ScanInputTypeSchema = z.enum([
-  'message',
-  'url',
-  'email',
-  'screenshot',
-  'qr',
-  'document',
-  'transcript',
-]);
-
 export const DetectionFeedbackRequestSchema = z.object({
   scanHash: z.string().trim().min(8, 'Scan hash is required.').max(128),
-  inputType: ScanInputTypeSchema,
+  inputType: z.enum(['message', 'url', 'email', 'screenshot']),
   reportedRiskLevel: z.enum(['low', 'medium', 'high', 'critical']),
   expectedVerdict: z.enum(['false_positive', 'false_negative', 'category_mismatch']),
   notes: z.string().trim().min(5, 'Please briefly explain why the classification looks incorrect.').max(500),
@@ -92,7 +75,7 @@ export const ScamAnalysisResponseSchema = z.object({
   riskLevel: z.enum(['low', 'medium', 'high', 'critical']),
   confidence: z.number().min(0).max(1),
   evidenceStrength: z.enum(['weak', 'moderate', 'strong']),
-  inputType: ScanInputTypeSchema,
+  inputType: z.enum(['message', 'url', 'email', 'screenshot']),
   scamCategory: z.string().min(1).max(80),
   summary: z.string().min(1).max(1000),
   indicators: z.array(
@@ -123,28 +106,6 @@ export const ScamAnalysisResponseSchema = z.object({
     topMlTokens: z.array(z.object({ token: z.string(), weight: z.number() })),
     verifiedAiIndicatorsCount: z.number().int().min(0).optional(),
     rejectedAiIndicatorsCount: z.number().int().min(0).optional(),
-    matchedPatternFamilies: z
-      .array(
-        z.object({
-          id: z.string(),
-          name: z.string(),
-          confidence: z.number().min(0).max(1),
-          matchedSignals: z.array(z.string()),
-          explanation: z.string(),
-        })
-      )
-      .optional(),
-    brandImpersonations: z
-      .array(
-        z.object({
-          claimedBrand: z.string(),
-          officialDomains: z.array(z.string()),
-          observedDomain: z.string().nullable(),
-          status: z.enum(['mismatch', 'lookalike', 'official_match', 'uncorroborated_mention']),
-          explanation: z.string(),
-        })
-      )
-      .optional(),
   }),
   verificationSummary: z
     .object({
@@ -177,30 +138,6 @@ export const ScamAnalysisResponseSchema = z.object({
       lookalikeTarget: z.string().nullable(),
       resolvedIps: z.array(z.string()),
       inspectionError: z.string().nullable(),
-    })
-    .optional(),
-  qrDetails: z
-    .object({
-      decodedPayload: z.string(),
-      payloadType: z.enum(['url', 'upi', 'tel', 'sms', 'wifi', 'text']),
-      upiDetails: z
-        .object({
-          payeeAddress: z.string().nullable(),
-          payeeName: z.string().nullable(),
-          amount: z.string().nullable(),
-          note: z.string().nullable(),
-        })
-        .optional(),
-      neverOpenedNotice: z.string(),
-    })
-    .optional(),
-  documentDetails: z
-    .object({
-      fileName: z.string(),
-      mimeType: z.string(),
-      extractionMethod: z.enum(['pdf_text_stream', 'gemini_multimodal_ocr', 'utf8_text']),
-      extractedLength: z.number().int().min(0),
-      anomalies: z.array(z.string()),
     })
     .optional(),
   sanitizedPreview: z.string(),

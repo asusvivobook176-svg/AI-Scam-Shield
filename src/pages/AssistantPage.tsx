@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2, MessageSquare, Mic, MicOff, Plus, Send, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Loader2, MessageSquare, Plus, Send, ShieldCheck } from 'lucide-react';
 import { AuthGateCard } from '../components/AuthGateCard';
 import { useAuth } from '../hooks/useAuth';
 import { sendAssistantMessageApi } from '../services/apiClient';
@@ -17,42 +17,6 @@ const QUICK_PROMPTS = [
   'Why do scammers tell me to scan a QR code to receive money?',
 ];
 
-interface SpeechRecognitionAlternativeLike {
-  transcript?: string;
-}
-
-interface SpeechRecognitionResultLike {
-  0?: SpeechRecognitionAlternativeLike;
-}
-
-interface SpeechRecognitionEventLike {
-  results?: ArrayLike<SpeechRecognitionResultLike>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechRecognitionConstructor(): (new () => SpeechRecognitionLike) | null {
-  if (typeof window === 'undefined') return null;
-  const win = window as unknown as Record<string, unknown>;
-  const ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
-  return typeof ctor === 'function' ? (ctor as new () => SpeechRecognitionLike) : null;
-}
-
-function mapLangToSpeechBcp47(lang: SupportedLanguage): string {
-  if (lang === 'hi') return 'hi-IN';
-  if (lang === 'ta') return 'ta-IN';
-  return 'en-IN';
-}
-
 export function AssistantPage({
   language,
   attachedScanSummary,
@@ -69,27 +33,7 @@ export function AssistantPage({
   const [loadingSession, setLoadingSession] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [listening, setListening] = useState(false);
-  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
-
-  const SpeechRecognitionCtor = getSpeechRecognitionConstructor();
-  const speechInputSupported = Boolean(SpeechRecognitionCtor);
-  const speechOutputSupported = typeof window !== 'undefined' && 'speechSynthesis' in window;
-
-  useEffect(() => {
-    return () => {
-      try {
-        recognitionRef.current?.stop();
-      } catch {
-        // Ignore cleanup errors
-      }
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -123,55 +67,6 @@ export function AssistantPage({
   if (!user) {
     return <AuthGateCard language={language} />;
   }
-
-  const handleToggleVoiceInput = () => {
-    if (!SpeechRecognitionCtor) return;
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
-      return;
-    }
-
-    try {
-      const recognition = new SpeechRecognitionCtor();
-      recognition.lang = mapLangToSpeechBcp47(language);
-      recognition.interimResults = false;
-      recognition.maxAlternatives = 1;
-      recognition.onresult = (event) => {
-        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-        if (transcript) {
-          setInput((prev) => (prev ? `${prev} ${transcript}` : transcript));
-        }
-      };
-      recognition.onerror = () => {
-        setListening(false);
-      };
-      recognition.onend = () => {
-        setListening(false);
-      };
-      recognitionRef.current = recognition;
-      setListening(true);
-      recognition.start();
-    } catch {
-      setListening(false);
-    }
-  };
-
-  const handleToggleSpeakReply = (msgId: string, text: string) => {
-    if (!speechOutputSupported) return;
-    if (speakingMsgId === msgId) {
-      window.speechSynthesis.cancel();
-      setSpeakingMsgId(null);
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = mapLangToSpeechBcp47(language);
-    utterance.onend = () => setSpeakingMsgId(null);
-    utterance.onerror = () => setSpeakingMsgId(null);
-    setSpeakingMsgId(msgId);
-    window.speechSynthesis.speak(utterance);
-  };
 
   const handleSend = async (promptText?: string) => {
     const queryText = (promptText ?? input).trim();
@@ -228,7 +123,7 @@ export function AssistantPage({
             AI Safety Assistant
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Ask prevention, verification, and incident-recovery questions in English, Hindi, or Tamil via text or voice.
+            Ask prevention, verification, and incident-recovery questions in English, Hindi, or Tamil.
           </p>
         </div>
         <button
@@ -303,31 +198,9 @@ export function AssistantPage({
                       : 'bg-[#070C18] border border-slate-800 text-slate-200'
                   }`}
                 >
-                  <div className="text-xs font-medium text-slate-400 mb-1 flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-1.5">
-                      {msg.role === 'assistant' && <MessageSquare className="w-3 h-3 text-cyan-400" />}
-                      {msg.role === 'user' ? 'You' : 'AI Scam Shield Assistant'}
-                    </span>
-                    {msg.role === 'assistant' && speechOutputSupported && (
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSpeakReply(msg.id, msg.content)}
-                        aria-label={speakingMsgId === msg.id ? 'Stop voice playback' : 'Listen to assistant response'}
-                        className="inline-flex items-center gap-1 text-[11px] text-cyan-400 hover:text-cyan-300 cursor-pointer"
-                      >
-                        {speakingMsgId === msg.id ? (
-                          <>
-                            <VolumeX className="w-3.5 h-3.5" />
-                            Stop
-                          </>
-                        ) : (
-                          <>
-                            <Volume2 className="w-3.5 h-3.5" />
-                            Listen
-                          </>
-                        )}
-                      </button>
-                    )}
+                  <div className="text-xs font-medium text-slate-400 mb-1 flex items-center gap-1.5">
+                    {msg.role === 'assistant' && <MessageSquare className="w-3 h-3 text-cyan-400" />}
+                    {msg.role === 'user' ? 'You' : 'AI Scam Shield Assistant'}
                   </div>
                   {msg.content}
                 </div>
@@ -343,21 +216,12 @@ export function AssistantPage({
           </div>
         )}
 
-        <div className="px-4 pt-2 flex items-center justify-between text-[11px] text-slate-500 border-t border-slate-800/80">
-          <span>
-            {speechInputSupported
-              ? `Voice dictation ready (${mapLangToSpeechBcp47(language)})`
-              : 'Voice input unavailable in this browser — type normally.'}
-          </span>
-          {listening && <span className="text-cyan-400 font-mono">Listening...</span>}
-        </div>
-
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
           }}
-          className="p-4 pt-2 flex items-center gap-3"
+          className="p-4 border-t border-slate-800/80 flex items-center gap-3"
         >
           <input
             type="text"
@@ -367,21 +231,6 @@ export function AssistantPage({
             placeholder="Ask how to verify an offer, message, link, or recover from a scam..."
             className="flex-1 bg-[#070C18] border border-slate-800 focus:border-cyan-500 focus:outline-none rounded-lg px-4 py-2.5 text-sm text-slate-100 placeholder:text-slate-600"
           />
-          {speechInputSupported && (
-            <button
-              type="button"
-              onClick={handleToggleVoiceInput}
-              aria-label={listening ? 'Stop voice input' : 'Start voice dictation'}
-              className={`inline-flex items-center gap-1.5 px-3 py-2.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer shrink-0 ${
-                listening
-                  ? 'bg-red-950/40 border-red-500/50 text-red-300'
-                  : 'bg-[#070C18] border-slate-700 hover:border-cyan-500/50 text-slate-200'
-              }`}
-            >
-              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4 text-cyan-400" />}
-              {listening ? 'Stop' : 'Speak'}
-            </button>
-          )}
           <button
             type="submit"
             disabled={sending || input.trim().length < 2}

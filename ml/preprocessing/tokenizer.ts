@@ -32,56 +32,22 @@ export function preprocessAndTokenize(input: string): string[] {
     features.push('__feat_short_url__');
   }
   if (
-    /\b(?:otp|pin|cvv|mpin|password|aadhaar|kyc|pan|khata|kanakku|kattanam)\b/i.test(nfkc) ||
-    /(?:ओटीपी|पिन|केवाईसी|पासवर्ड|आधार|सीवीवी|पैन|खाता|ஓடிபி|பின்|கேஒய்சி|கடவுச்சொல்|ஆதார்|கணக்கு|கட்டணம்)/u.test(nfkc)
+    /\b(?:otp|pin|cvv|mpin|password|aadhaar|kyc|pan)\b/i.test(nfkc) ||
+    /(?:ओटीपी|पिन|केवाईसी|पासवर्ड|आधार|सीवीवी|पैन|ஓடிபி|பின்|கேஒய்சி|கடவுச்சொல்|ஆதார்)/u.test(nfkc)
   ) {
     features.push('__feat_cred_keyword__');
   }
   if (
-    /(?:\b(?:rs\.?|inr|usdt|rupees|paise|panam)\s*\d|\$\s*\d|₹\s*\d|\d[\d,]*\s*(?:रुपये|रुपए|ரூபாய்|rupaye))/iu.test(nfkc)
+    /(?:\b(?:rs\.?|inr|usdt)\s*\d|\$\s*\d|₹\s*\d|\d[\d,]*\s*(?:रुपये|रुपए|ரூபாய்))/iu.test(nfkc)
   ) {
     features.push('__feat_money__');
   }
   if (
-    /(?:\b(?:urgent|immediately|arrest|warrant|suspended|blocked|deactivate|penalty|lucky\s*draw|lottery|turant|bhejo|batao|giraftar|udane|anuppunga|mudakkappadum|sollunga)\b|गिरफ्तार|वारंट|ब्लॉक|तुरंत|बंद|बिजली\s*कट|मुடக்கப்படும்|கைது|துண்டிக்கப்படும்|மின்\s*இணைப்பு|உடனே|அவசரம்)/iu.test(
+    /(?:\b(?:urgent|immediately|arrest|warrant|suspended|blocked|deactivate|penalty|lucky\s*draw|lottery)\b|गिरफ्तार|वारंट|ब्लॉक|मुடக்கப்படும்|கைது\s*வாரண்ட்|துண்டிக்கப்படும்|अवैध\s*सामान|சட்டவிரோத\s*பொருள்)/iu.test(
       nfkc
-    ) &&
-    !/(?:1930|cybercrime\.gov\.in)/i.test(nfkc)
+    )
   ) {
     features.push('__feat_threat_urgency__');
-  }
-  if (
-    /(?:\b(?:prepaid\s+(?:orders?\s+)?only|no\s+cash\s+on\s+delivery|\d{2}%\s*discount|flash\s+sale)\b|कैश\s+ऑन\s+डिलीवरी\s+उपलब्ध\s+नहीं|प्रीपेड\s+यूपीआई|सीमित\s+समय|கேஷ்\s+ஆன்\s+டெலிவரி\s+இல்லை)/iu.test(
-      nfkc
-    )
-  ) {
-    features.push('__feat_prepaid_flash__');
-  }
-  if (
-    /(?:\b(?:stuck\s+at|lost\s+my\s+wallet|hospital\s+bill|return\s+tomorrow)\b)/iu.test(nfkc)
-  ) {
-    features.push('__feat_emergency_money__');
-  }
-  if (
-    /(?:\b(?:digital\s*arrest|anydesk|teamviewer|quicksupport|rbi\s*escrow|call\s*forwarding)\b|\*401\*|\*21\*|डिजिटल\s*अरेस्ट|एनीडेस्क|டிஜிட்டல்\s*கைது)/iu.test(
-      nfkc
-    )
-  ) {
-    features.push('__feat_vishing_remote__');
-  }
-  if (
-    /(?:\b(?:never\s+(?:ask|share)|do\s+not\s+share|don't\s+share|no\s+fees?\s+apply|available\s+balance|was\s+successful|cybercrime\.gov\.in)\b|helpline\s*1930|1930\s*हेल्पलाइन|साझा\s*न\s*करें|कभी\s*नहीं\s*मांगते|सफलतापूर्वक|பகிர\s*வேண்டாம்|ஒருபோதும்\s*கேட்காது|கட்டணம்\s*இல்லை|வெற்றிகரமாக)/iu.test(
-      nfkc
-    )
-  ) {
-    features.push('__feat_advisory_disclaimer__');
-  }
-  if (
-    /(?:(?:only\s+(?:upon\s+receiving|at\s+the\s+time\s+of\s+physical\s+handover)|out\s+for\s+delivery)|केवल\s*(?:पार्सल|पैकेट)\s*(?:लेते\s*समय|हाथ\s*में\s*लेने\s*पर)|பார்சல்\s*பெறும்போது\s*மட்டுமே)/iu.test(
-      nfkc
-    )
-  ) {
-    features.push('__feat_delivery_handover__');
   }
 
   const normalized = nfkc

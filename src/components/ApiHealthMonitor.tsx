@@ -35,12 +35,12 @@ export function ApiHealthMonitor() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadHealth = async (forceRefresh = false) => {
+  const loadHealth = async () => {
     setLoading(true);
     setError(null);
     const started = performance.now();
     try {
-      const data = await fetchHealthApi(forceRefresh);
+      const data = await fetchHealthApi();
       setLatencyMs(Math.max(1, Math.round(performance.now() - started)));
       setHealth(data);
     } catch (err) {
@@ -51,7 +51,7 @@ export function ApiHealthMonitor() {
   };
 
   useEffect(() => {
-    void loadHealth(false);
+    void loadHealth();
   }, []);
 
   return (
@@ -66,24 +66,24 @@ export function ApiHealthMonitor() {
             API & Service Health Monitor
           </div>
           <p className="text-xs text-slate-400">
-            Live probe verification from <code className="font-mono text-cyan-300">/api/health</code>. Providers are marked operational only after passing a live check.
+            Live availability from <code className="font-mono text-cyan-300">/api/health</code>. Credentials and secrets never leave the server.
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           {latencyMs !== null && !error && (
-            <span className="text-xs font-mono tabular-nums text-slate-400">
+            <span className="text-xs font-mono text-slate-400">
               RTT: <span className="text-cyan-300">{latencyMs} ms</span>
             </span>
           )}
           <button
             type="button"
             disabled={loading}
-            onClick={() => void loadHealth(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-200 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            onClick={() => void loadHealth()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 hover:border-cyan-500/50 text-xs text-slate-200 transition-colors cursor-pointer"
           >
             {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-            Run Live Probe
+            Refresh Health
           </button>
         </div>
       </div>
@@ -106,37 +106,20 @@ export function ApiHealthMonitor() {
             return (
               <div
                 key={svc.name}
-                className={`bg-[#070C18] border ${meta.borderColor} rounded-lg p-4 flex flex-col justify-between gap-2.5`}
+                className={`bg-[#070C18] border ${meta.borderColor} rounded-lg p-4 flex items-start justify-between gap-3`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="space-y-1 min-w-0">
-                    <div className="text-sm font-semibold text-slate-100">{svc.name}</div>
-                    <p className="text-xs text-slate-400 leading-relaxed">{svc.detail}</p>
-                  </div>
-                  <span className={`text-xs font-mono shrink-0 flex items-center gap-1 ${meta.textColor}`}>
-                    {svc.status === 'operational' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Slash className="w-3.5 h-3.5" />
-                    )}
-                    {meta.label}
-                  </span>
+                <div className="space-y-1 min-w-0">
+                  <div className="text-sm font-semibold text-slate-100">{svc.name}</div>
+                  <p className="text-xs text-slate-400 leading-relaxed">{svc.detail}</p>
                 </div>
-                <div className="text-[11px] font-mono tabular-nums text-slate-500 border-t border-slate-800/70 pt-2 flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span>{svc.verificationMethod || 'live_probe'}</span>
-                  {typeof svc.latencyMs === 'number' && (
-                    <>
-                      <span>·</span>
-                      <span>Probe {svc.latencyMs} ms</span>
-                    </>
+                <span className={`text-xs font-mono shrink-0 flex items-center gap-1 ${meta.textColor}`}>
+                  {svc.status === 'operational' ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Slash className="w-3.5 h-3.5" />
                   )}
-                  {svc.lastSuccessfulCheck && (
-                    <>
-                      <span>·</span>
-                      <span>Last OK {new Date(svc.lastSuccessfulCheck).toLocaleTimeString()}</span>
-                    </>
-                  )}
-                </div>
+                  {meta.label}
+                </span>
               </div>
             );
           })}
@@ -145,4 +128,3 @@ export function ApiHealthMonitor() {
     </section>
   );
 }
-

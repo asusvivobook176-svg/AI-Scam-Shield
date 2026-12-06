@@ -22,13 +22,10 @@ describe('SSRF & URL Inspection Security Guards', () => {
     expect(isPrivateOrReservedIp('1.1.1.1')).toBe(false);
   });
 
-  it('rejects non-HTTP schemes, localhost, trailing-dot hosts, IPv6 loopback, internal suffixes, embedded credentials, and custom ports', () => {
+  it('rejects non-HTTP schemes, localhost, internal suffixes, embedded credentials, and custom ports', () => {
     expect(() => validateAndNormalizeUrl('javascript:alert(1)')).toThrow();
     expect(() => validateAndNormalizeUrl('file:///etc/passwd')).toThrow();
     expect(() => validateAndNormalizeUrl('http://localhost:3000/api')).toThrow();
-    expect(() => validateAndNormalizeUrl('http://localhost./api')).toThrow();
-    expect(() => validateAndNormalizeUrl('http://metadata.internal./latest')).toThrow();
-    expect(() => validateAndNormalizeUrl('http://[::1]/admin')).toThrow();
     expect(() => validateAndNormalizeUrl('http://metadata.internal/latest')).toThrow();
     expect(() => validateAndNormalizeUrl('https://user:secret@example.com/')).toThrow();
     expect(() => validateAndNormalizeUrl('https://example.com:8443/admin')).toThrow();

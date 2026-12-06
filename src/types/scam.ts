@@ -1,13 +1,6 @@
 export type SupportedLanguage = 'en' | 'hi' | 'ta';
 export type RegionCode = 'IN' | 'US' | 'UK' | 'EU' | 'GLOBAL';
-export type ScanInputType =
-  | 'message'
-  | 'url'
-  | 'email'
-  | 'screenshot'
-  | 'qr'
-  | 'document'
-  | 'transcript';
+export type ScanInputType = 'message' | 'url' | 'email' | 'screenshot';
 export type RiskLevel = 'low' | 'medium' | 'high' | 'critical';
 export type EvidenceStrength = 'weak' | 'moderate' | 'strong';
 export type IndicatorSeverity = 'low' | 'medium' | 'high' | 'critical';
@@ -37,42 +30,6 @@ export interface ExplainableBreakdown {
   nextSteps: string;
 }
 
-export interface PatternFamilyMatch {
-  id: string;
-  name: string;
-  confidence: number;
-  matchedSignals: string[];
-  explanation: string;
-}
-
-export interface BrandImpersonationFinding {
-  claimedBrand: string;
-  officialDomains: string[];
-  observedDomain: string | null;
-  status: 'mismatch' | 'lookalike' | 'official_match' | 'uncorroborated_mention';
-  explanation: string;
-}
-
-export interface QrDecodedDetails {
-  decodedPayload: string;
-  payloadType: 'url' | 'upi' | 'tel' | 'sms' | 'wifi' | 'text';
-  upiDetails?: {
-    payeeAddress: string | null;
-    payeeName: string | null;
-    amount: string | null;
-    note: string | null;
-  };
-  neverOpenedNotice: string;
-}
-
-export interface DocumentForensicsDetails {
-  fileName: string;
-  mimeType: string;
-  extractionMethod: 'pdf_text_stream' | 'gemini_multimodal_ocr' | 'utf8_text';
-  extractedLength: number;
-  anomalies: string[];
-}
-
 export interface SignalBreakdown {
   ruleScore: number;
   mlProbability: number;
@@ -83,8 +40,6 @@ export interface SignalBreakdown {
   topMlTokens: Array<{ token: string; weight: number }>;
   verifiedAiIndicatorsCount?: number;
   rejectedAiIndicatorsCount?: number;
-  matchedPatternFamilies?: PatternFamilyMatch[];
-  brandImpersonations?: BrandImpersonationFinding[];
 }
 
 export interface UrlInspectionDetails {
@@ -125,8 +80,6 @@ export interface ScamAnalysisResponse {
   language: SupportedLanguage;
   extractedText?: string;
   urlInspection?: UrlInspectionDetails;
-  qrDetails?: QrDecodedDetails;
-  documentDetails?: DocumentForensicsDetails;
   sanitizedPreview: string;
   sanitizedHash: string;
   disclaimer: string;
@@ -185,9 +138,6 @@ export interface ServiceHealthStatus {
   status: ServiceAvailability;
   detail: string;
   checkedAt: string;
-  latencyMs?: number;
-  lastSuccessfulCheck?: string | null;
-  verificationMethod?: string;
 }
 
 export interface HealthMonitorResponse {
@@ -237,57 +187,3 @@ export interface DetectionFeedbackRecord {
   samplePreview?: string;
   createdAt: string;
 }
-
-export type SecurityAuditEventType =
-  | 'auth_failure'
-  | 'developer_access_denied'
-  | 'developer_access_granted'
-  | 'ssrf_blocked'
-  | 'scan_failure'
-  | 'rate_limit_blocked'
-  | 'feedback_submitted'
-  | 'health_probe';
-
-export type SecurityAuditSeverity = 'info' | 'warning' | 'critical';
-
-export interface SecurityAuditEvent {
-  id: string;
-  timestamp: string;
-  eventType: SecurityAuditEventType;
-  severity: SecurityAuditSeverity;
-  route: string;
-  statusCode: number;
-  actorSummary: string;
-  detail: string;
-}
-
-export interface AuthSessionResponse {
-  uid: string;
-  email: string | null;
-  isDeveloper: boolean;
-  role: 'developer' | 'user';
-}
-
-export interface SafetyChecklistState {
-  userId: string;
-  completedItemIds: string[];
-  alertCategories: string[];
-  highRiskAlertsEnabled: boolean;
-  updatedAt?: string;
-}
-
-export type FamilyMemberRole = 'senior' | 'teen' | 'parent' | 'dependent';
-
-export interface FamilySafetyProfileRecord {
-  id: string;
-  userId: string;
-  memberAlias: string;
-  roleLabel: FamilyMemberRole;
-  consentConfirmed: boolean;
-  completedModulesCount: number;
-  notes?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-

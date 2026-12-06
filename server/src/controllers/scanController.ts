@@ -1,10 +1,11 @@
 import fs from 'fs';
 import path from 'path';
 import type { NextFunction, Request, Response } from 'express';
+import firebaseConfig from '../../../firebase-applet-config.json' with { type: 'json' };
 import type {
-  AuthSessionResponse,
   ExternalCheckResult,
   ScamIndicator,
+  ServiceHealthStatus,
   TestCoverageDashboardResponse,
   TestSuiteFileSummary,
   UrlInspectionDetails,
@@ -14,17 +15,11 @@ import {
   analyzeContentWithGemini,
   extractScreenshotTextWithGemini,
   generateSafetyAssistantReply,
+  getGeminiModelId,
 } from '../ai/geminiAnalyzer.ts';
 import { classifyWithMlModel } from '../ai/mlClassifier.ts';
-import {
-  analyzeDocumentForensics,
-  detectDocumentSignature,
-  extractDocumentText,
-} from '../ai/documentExtractor.ts';
-import { classifyDecodedQrPayload, decodeQrFromImageBuffer } from '../ai/qrDecoder.ts';
 import { synthesizeCalibratedRisk } from '../ai/riskEngine.ts';
 import { runRuleDetection } from '../ai/ruleDetector.ts';
-import { detectTranscriptVishingSignals } from '../ai/transcriptAnalyzer.ts';
 import {
   deleteUserScanViaRest,
   getUserScanByIdViaRest,
@@ -34,13 +29,10 @@ import {
   type AuthenticatedRequest,
   DEMO_OFFLINE_TOKEN,
   isDemoModeEnabled,
-  isDeveloperToken,
 } from '../middleware/auth.ts';
 import { HttpError } from '../middleware/errorHandler.ts';
 import { inspectUrlSafely } from '../security/urlInspector.ts';
-import { listRecentAuditLogs, recordAuditEvent } from '../services/auditLogService.ts';
 import { listUserDetectionFeedback, saveDetectionFeedback } from '../services/feedbackService.ts';
-import { runLiveHealthChecks } from '../services/healthService.ts';
 import { checkExternalUrlReputation } from '../services/urlReputationService.ts';
 import { createContentHash, createSafePreview } from '../utils/sanitizer.ts';
 import {
@@ -49,7 +41,6 @@ import {
   EmailScanRequestSchema,
   MessageScanRequestSchema,
   SupportedLanguageSchema,
-  TranscriptScanRequestSchema,
   UrlScanRequestSchema,
 } from '../validators/scanSchemas.ts';
 
@@ -135,8 +126,6 @@ export async function handleMessageScan(req: Request, res: Response, next: NextF
       rawContent: parsed.text,
       ruleScore: ruleResult.ruleScore,
       ruleIndicators: ruleResult.indicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
       mlResult,
       geminiResult,
       urlStructuralScore: embeddedUrlScore,
@@ -184,8 +173,6 @@ export async function handleUrlScan(req: Request, res: Response, next: NextFunct
       rawContent: `${parsed.url} ${urlCheck.inspection.normalizedUrl} ${urlCheck.inspection.finalUrl}`,
       ruleScore: ruleResult.ruleScore,
       ruleIndicators: ruleResult.indicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
       mlResult,
       geminiResult,
       urlStructuralScore: urlCheck.structuralScore,
@@ -279,8 +266,6 @@ export async function handleEmailScan(req: Request, res: Response, next: NextFun
       rawContent: combined,
       ruleScore: ruleResult.ruleScore,
       ruleIndicators: ruleResult.indicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
       mlResult,
       geminiResult,
       urlStructuralScore: embeddedUrlScore,
@@ -372,8 +357,6 @@ export async function handleScreenshotScan(req: Request, res: Response, next: Ne
       rawContent: extractedText,
       ruleScore: ruleResult.ruleScore,
       ruleIndicators: ruleResult.indicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
       mlResult,
       geminiResult,
       urlStructuralScore: embeddedUrlScore,
@@ -386,312 +369,6 @@ export async function handleScreenshotScan(req: Request, res: Response, next: Ne
       extractedText: redactSensitive ? createSafePreview(extractedText, true, 4000) : extractedText,
       sanitizedPreview: createSafePreview(extractedText, redactSensitive),
       sanitizedHash: createContentHash(extractedText),
-    });
-
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function handleQrScan(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const file = req.file;
-    if (!file) {
-      throw new HttpError(400, 'Please upload a PNG, JPG, or JPEG image containing a QR code.');
-    }
-
-    const verifiedMime = detectImageMagicBytes(file.buffer);
-    if (!verifiedMime) {
-      throw new HttpError(400, 'Invalid file signature. Only authentic PNG and JPEG QR images are accepted.');
-    }
-
-    const language = SupportedLanguageSchema.parse(req.body?.language || 'en');
-    const redactSensitive = String(req.body?.redactSensitive ?? 'true') !== 'false';
-
-    const decodedText = decodeQrFromImageBuffer(file.buffer, verifiedMime);
-    if (!decodedText) {
-      throw new HttpError(400, 'No readable QR code could be decoded from this PNG/JPEG image. Ensure the QR code is crisp and uncropped.');
-    }
-
-    const qrClassified = classifyDecodedQrPayload(decodedText);
-    const ruleResult = runRuleDetection(decodedText);
-    const mlResult = classifyWithMlModel(decodedText);
-
-    const combinedRuleScore = Math.min(100, ruleResult.ruleScore + qrClassified.qrRuleBoost);
-    const combinedIndicators = [...qrClassified.qrIndicators, ...ruleResult.indicators];
-
-    let embeddedUrlScore: number | null = null;
-    let urlIndicators: ScamIndicator[] = [];
-    let urlInspection: UrlInspectionDetails | undefined = undefined;
-    let externalChecksPerformed = false;
-    let externalResults: ExternalCheckResult[] = [
-      {
-        provider: 'Offline QR Decoder',
-        status: 'clean',
-        detail: `Decoded ${qrClassified.qrDetails.payloadType.toUpperCase()} payload safely without opening destination.`,
-      },
-    ];
-    let flaggedExternally = false;
-    let repScore: number | null = null;
-
-    const candidateUrl = qrClassified.extractedUrls[0] || ruleResult.extractedUrls[0];
-    if (candidateUrl) {
-      try {
-        const urlCheck = await inspectUrlSafely(candidateUrl);
-        embeddedUrlScore = urlCheck.structuralScore;
-        urlIndicators = urlCheck.indicators;
-        urlInspection = urlCheck.inspection;
-        const rep = await checkExternalUrlReputation(urlCheck.inspection.finalUrl, true);
-        externalChecksPerformed = rep.performed;
-        externalResults = [...externalResults, ...rep.results];
-        flaggedExternally = rep.flaggedMalicious;
-        repScore = rep.reputationScore;
-      } catch (err) {
-        embeddedUrlScore = 50;
-        urlIndicators = [
-          {
-            name: 'Blocked QR Destination URL',
-            severity: 'high' as const,
-            evidence: candidateUrl.slice(0, 140),
-            explanation: err instanceof Error ? err.message : 'Decoded QR link blocked by SSRF safety filter.',
-            sourceLayer: 'url_reputation' as const,
-          },
-        ];
-      }
-    }
-
-    const geminiResult = await analyzeContentWithGemini({
-      inputType: 'qr',
-      content: decodedText,
-      metadataContext: `Decoded QR payload type: ${qrClassified.qrDetails.payloadType}. Rule score: ${combinedRuleScore}/100.${qrClassified.qrDetails.upiDetails ? ` UPI Payee: ${qrClassified.qrDetails.upiDetails.payeeAddress || 'unknown'}, Amount: ${qrClassified.qrDetails.upiDetails.amount || 'unspecified'}` : ''}`,
-      language,
-    });
-
-    const result = synthesizeCalibratedRisk({
-      inputType: 'qr',
-      language,
-      rawContent: decodedText,
-      ruleScore: combinedRuleScore,
-      ruleIndicators: combinedIndicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
-      mlResult,
-      geminiResult,
-      urlStructuralScore: embeddedUrlScore,
-      urlIndicators,
-      urlInspection,
-      qrDetails: qrClassified.qrDetails,
-      reputationScore: repScore,
-      externalChecksPerformed,
-      externalResults,
-      flaggedMaliciousExternally: flaggedExternally,
-      extractedText: redactSensitive ? createSafePreview(decodedText, true, 1200) : decodedText,
-      sanitizedPreview: createSafePreview(decodedText, redactSensitive, 320),
-      sanitizedHash: createContentHash(decodedText),
-    });
-
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function handleDocumentScan(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const file = req.file;
-    if (!file) {
-      throw new HttpError(400, 'Please upload a PDF, PNG, JPEG, or TXT/CSV invoice or document.');
-    }
-
-    const verifiedMime = detectDocumentSignature(file.buffer, file.mimetype);
-    if (!verifiedMime) {
-      throw new HttpError(400, 'Invalid or unsupported file signature. Only authentic PDF, PNG, JPEG, or clean UTF-8 text documents are permitted.');
-    }
-
-    const language = SupportedLanguageSchema.parse(req.body?.language || 'en');
-    const redactSensitive = String(req.body?.redactSensitive ?? 'true') !== 'false';
-
-    const extracted = await extractDocumentText({
-      buffer: file.buffer,
-      mimeType: verifiedMime,
-      fileName: file.originalname || 'uploaded-document',
-    });
-
-    const docForensics = analyzeDocumentForensics(extracted.text, file.originalname || 'uploaded-document');
-    const ruleResult = runRuleDetection(extracted.text);
-    const mlResult = classifyWithMlModel(extracted.text);
-
-    const combinedRuleScore = Math.min(100, ruleResult.ruleScore + docForensics.forensicScore);
-    const combinedIndicators = [...docForensics.indicators, ...ruleResult.indicators];
-
-    let embeddedUrlScore: number | null = null;
-    let urlIndicators: ScamIndicator[] = [];
-    let urlInspection: UrlInspectionDetails | undefined = undefined;
-    let externalChecksPerformed = false;
-    let externalResults: ExternalCheckResult[] = [
-      {
-        provider: 'Document Forensics',
-        status: 'clean',
-        detail: `Extracted ${extracted.text.length} chars via ${extracted.extractionMethod} (${docForensics.anomalies.length} invoice anomalies).`,
-      },
-    ];
-    let flaggedExternally = false;
-    let repScore: number | null = null;
-
-    if (ruleResult.extractedUrls.length > 0) {
-      const target = ruleResult.extractedUrls[0];
-      try {
-        const urlCheck = await inspectUrlSafely(target);
-        embeddedUrlScore = urlCheck.structuralScore;
-        urlIndicators = urlCheck.indicators;
-        urlInspection = urlCheck.inspection;
-        const rep = await checkExternalUrlReputation(urlCheck.inspection.finalUrl, true);
-        externalChecksPerformed = rep.performed;
-        externalResults = [...externalResults, ...rep.results];
-        flaggedExternally = rep.flaggedMalicious;
-        repScore = rep.reputationScore;
-      } catch (err) {
-        embeddedUrlScore = 45;
-        urlIndicators = [
-          {
-            name: 'Blocked Document Embedded Link',
-            severity: 'high' as const,
-            evidence: target.slice(0, 140),
-            explanation: err instanceof Error ? err.message : 'Embedded document link blocked by SSRF safety filter.',
-            sourceLayer: 'url_reputation' as const,
-          },
-        ];
-      }
-    }
-
-    const geminiResult = await analyzeContentWithGemini({
-      inputType: 'document',
-      content: extracted.text,
-      metadataContext: `Document filename: ${file.originalname}. Extraction method: ${extracted.extractionMethod}. Invoice anomalies: ${docForensics.anomalies.join(' | ') || 'none'}. Rule+forensic score: ${combinedRuleScore}/100.`,
-      language,
-    });
-
-    const result = synthesizeCalibratedRisk({
-      inputType: 'document',
-      language,
-      rawContent: extracted.text,
-      ruleScore: combinedRuleScore,
-      ruleIndicators: combinedIndicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
-      mlResult,
-      geminiResult,
-      urlStructuralScore: embeddedUrlScore,
-      urlIndicators,
-      urlInspection,
-      documentDetails: {
-        fileName: (file.originalname || 'document').slice(0, 120),
-        mimeType: verifiedMime,
-        extractionMethod: extracted.extractionMethod,
-        extractedLength: extracted.text.length,
-        anomalies: docForensics.anomalies,
-      },
-      reputationScore: repScore,
-      externalChecksPerformed,
-      externalResults,
-      flaggedMaliciousExternally: flaggedExternally,
-      extractedText: redactSensitive ? createSafePreview(extracted.text, true, 4000) : extracted.text,
-      sanitizedPreview: createSafePreview(extracted.text, redactSensitive),
-      sanitizedHash: createContentHash(extracted.text),
-    });
-
-    res.json(result);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function handleTranscriptScan(req: Request, res: Response, next: NextFunction): Promise<void> {
-  try {
-    const parsed = TranscriptScanRequestSchema.parse(req.body);
-    const combined = parsed.callerClaimedRole
-      ? `Claimed Caller Role: ${parsed.callerClaimedRole}\n${parsed.transcript}`
-      : parsed.transcript;
-
-    const vishing = detectTranscriptVishingSignals(parsed.transcript, parsed.callerClaimedRole);
-    const ruleResult = runRuleDetection(combined);
-    const mlResult = classifyWithMlModel(combined);
-
-    const combinedRuleScore = Math.min(100, Math.round(ruleResult.ruleScore * 0.7 + vishing.transcriptScore));
-    const combinedIndicators = [...vishing.indicators];
-    for (const rInd of ruleResult.indicators) {
-      if (!combinedIndicators.some((i) => i.name === rInd.name && i.evidence === rInd.evidence)) {
-        combinedIndicators.push(rInd);
-      }
-    }
-
-    let embeddedUrlScore: number | null = null;
-    let urlIndicators: ScamIndicator[] = [];
-    let urlInspection: UrlInspectionDetails | undefined = undefined;
-    let externalChecksPerformed = false;
-    let externalResults: ExternalCheckResult[] = [
-      {
-        provider: 'Transcript Vishing Engine',
-        status: 'clean',
-        detail: 'Inspected pasted call transcript locally without recording or accessing live phone audio.',
-      },
-    ];
-    let flaggedExternally = false;
-    let repScore: number | null = null;
-
-    if (ruleResult.extractedUrls.length > 0) {
-      const target = ruleResult.extractedUrls[0];
-      try {
-        const urlCheck = await inspectUrlSafely(target);
-        embeddedUrlScore = urlCheck.structuralScore;
-        urlIndicators = urlCheck.indicators;
-        urlInspection = urlCheck.inspection;
-        const rep = await checkExternalUrlReputation(urlCheck.inspection.finalUrl, true);
-        externalChecksPerformed = rep.performed;
-        externalResults = [...externalResults, ...rep.results];
-        flaggedExternally = rep.flaggedMalicious;
-        repScore = rep.reputationScore;
-      } catch (err) {
-        embeddedUrlScore = 45;
-        urlIndicators = [
-          {
-            name: 'Blocked Transcript URL',
-            severity: 'high' as const,
-            evidence: target.slice(0, 140),
-            explanation: err instanceof Error ? err.message : 'Embedded transcript URL blocked by SSRF filter.',
-            sourceLayer: 'url_reputation' as const,
-          },
-        ];
-      }
-    }
-
-    const geminiResult = await analyzeContentWithGemini({
-      inputType: 'transcript',
-      content: combined,
-      metadataContext: `Source: User-pasted call/voicemail transcript (no live audio recording). Claimed caller role: ${parsed.callerClaimedRole || 'unspecified'}. Rule+vishing score: ${combinedRuleScore}/100.`,
-      language: parsed.language,
-    });
-
-    const result = synthesizeCalibratedRisk({
-      inputType: 'transcript',
-      language: parsed.language,
-      rawContent: combined,
-      ruleScore: combinedRuleScore,
-      ruleIndicators: combinedIndicators,
-      matchedPatternFamilies: ruleResult.matchedPatternFamilies,
-      brandImpersonations: ruleResult.brandImpersonations,
-      mlResult,
-      geminiResult,
-      urlStructuralScore: embeddedUrlScore,
-      urlIndicators,
-      urlInspection,
-      reputationScore: repScore,
-      externalChecksPerformed,
-      externalResults,
-      flaggedMaliciousExternally: flaggedExternally,
-      sanitizedPreview: createSafePreview(combined, parsed.redactSensitive),
-      sanitizedHash: createContentHash(combined),
     });
 
     res.json(result);
@@ -842,43 +519,107 @@ export function handleMlEvaluation(_req: Request, res: Response): void {
   res.json(evaluateClassifier());
 }
 
-export function handleAuthSession(req: AuthenticatedRequest, res: Response): void {
-  const isDeveloper = isDeveloperToken(req.user, req.idToken);
-  const payload: AuthSessionResponse = {
-    uid: req.user?.uid || '',
-    email: req.user?.email || null,
-    isDeveloper,
-    role: isDeveloper ? 'developer' : 'user',
-  };
-  res.json(payload);
-}
+export function handleHealth(_req: Request, res: Response): void {
+  const checkedAt = new Date().toISOString();
+  const demoMode = isDemoModeEnabled();
+  const geminiModel = getGeminiModelId();
+  const geminiConfigured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const safeBrowsingConfigured = Boolean(process.env.GOOGLE_SAFE_BROWSING_API_KEY?.trim());
+  const virusTotalConfigured = Boolean(process.env.VIRUSTOTAL_API_KEY?.trim());
+  const firebaseConfigured = Boolean(firebaseConfig?.projectId && firebaseConfig?.appId);
 
-export async function handleHealth(req: Request, res: Response, next: NextFunction): Promise<void> {
+  let mlStatus: 'operational' | 'unavailable' = 'unavailable';
+  let mlDetail = 'Naive Bayes classifier failed to initialize.';
   try {
-    const refresh = req.query.refresh === 'true';
-    const health = await runLiveHealthChecks({ refresh });
-    if (refresh || health.services.some((s) => s.status === 'unavailable')) {
-      const degraded = health.services.filter((s) => s.status === 'unavailable').map((s) => s.name);
-      if (degraded.length > 0) {
-        recordAuditEvent({
-          eventType: 'health_probe',
-          severity: 'warning',
-          route: req.originalUrl,
-          statusCode: 200,
-          detail: `Live health probe reported unavailable services: ${degraded.join(', ')}`,
-        });
-      }
-    }
-    res.json(health);
-  } catch (err) {
-    next(err);
+    const mlStats = evaluateClassifier();
+    mlStatus = 'operational';
+    mlDetail = `Unicode Unigram+Bigram Naive Bayes active (${mlStats.totalSamples} samples across ${mlStats.supportedLanguages.map((l) => l.toUpperCase()).join('/')}, ${(mlStats.accuracy * 100).toFixed(1)}% held-out accuracy).`;
+  } catch {
+    mlStatus = 'unavailable';
   }
+
+  const services: ServiceHealthStatus[] = [
+    {
+      name: 'Backend API',
+      category: 'core',
+      status: 'operational',
+      detail: 'Express API server active with Zod validation and CSP security headers.',
+      checkedAt,
+    },
+    {
+      name: 'Firebase Auth & Firestore',
+      category: 'database',
+      status: firebaseConfigured ? 'operational' : 'unavailable',
+      detail: firebaseConfigured
+        ? 'Firebase ID token verifier and Firestore security configuration active.'
+        : 'Firebase project configuration missing.',
+      checkedAt,
+    },
+    {
+      name: 'Gemini Semantic AI',
+      category: 'ai',
+      status: geminiConfigured ? 'operational' : demoMode ? 'disabled' : 'unavailable',
+      detail: geminiConfigured
+        ? `Server-side GEMINI_API_KEY configured (model: ${geminiModel}).`
+        : demoMode
+          ? 'Offline DEMO_MODE=true fallback active (deterministic local summary).'
+          : 'GEMINI_API_KEY is not configured in server environment.',
+      checkedAt,
+    },
+    {
+      name: 'Screenshot OCR Pipeline',
+      category: 'ai',
+      status: geminiConfigured ? 'operational' : demoMode ? 'disabled' : 'unavailable',
+      detail: geminiConfigured
+        ? `Gemini multimodal Vision OCR ready (model: ${geminiModel}, PNG/JPEG, 5 MB limit).`
+        : 'Requires server-side GEMINI_API_KEY; no local OCR engine configured.',
+      checkedAt,
+    },
+    {
+      name: 'ML Classifier Engine',
+      category: 'ml',
+      status: mlStatus,
+      detail: mlDetail,
+      checkedAt,
+    },
+    {
+      name: 'Google Safe Browsing API',
+      category: 'external',
+      status: safeBrowsingConfigured ? 'operational' : 'unavailable',
+      detail: safeBrowsingConfigured
+        ? 'External URL threat list credential configured.'
+        : 'Optional GOOGLE_SAFE_BROWSING_API_KEY not set in environment.',
+      checkedAt,
+    },
+    {
+      name: 'VirusTotal API',
+      category: 'external',
+      status: virusTotalConfigured ? 'operational' : 'unavailable',
+      detail: virusTotalConfigured
+        ? 'External multi-vendor URL reputation credential configured.'
+        : 'Optional VIRUSTOTAL_API_KEY not set in environment.',
+      checkedAt,
+    },
+  ];
+
+  res.json({
+    status: 'ok',
+    timestamp: checkedAt,
+    demoMode,
+    geminiModel,
+    integrations: {
+      geminiConfigured,
+      safeBrowsingConfigured,
+      virusTotalConfigured,
+    },
+    services,
+  });
 }
 
-function readTestDiagnosticsReport(): TestCoverageDashboardResponse {
+export function handleTestDiagnostics(_req: Request, res: Response): void {
   const reportPath = path.resolve(process.cwd(), 'docs/test-results.json');
   if (!fs.existsSync(reportPath)) {
-    return {
+    const emptyResponse: TestCoverageDashboardResponse = {
       available: false,
       generatedAt: null,
       totalSuites: 0,
@@ -889,90 +630,62 @@ function readTestDiagnosticsReport(): TestCoverageDashboardResponse {
       suites: [],
       notes: ['No automated Vitest JSON report found yet. Run npm run test:report to populate live suite telemetry.'],
     };
+    res.json(emptyResponse);
+    return;
   }
 
-  const raw = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as {
-    startTime?: number;
-    numTotalTests?: number;
-    numPassedTests?: number;
-    numFailedTests?: number;
-    numPendingTests?: number;
-    testResults?: Array<{
-      name?: string;
-      status?: string;
-      startTime?: number;
-      endTime?: number;
-      assertionResults?: Array<{ status?: string }>;
-    }>;
-  };
-
-  const suites: TestSuiteFileSummary[] = (raw.testResults || []).map((suite) => {
-    const assertions = suite.assertionResults || [];
-    const passed = assertions.filter((a) => a.status === 'passed').length;
-    const failed = assertions.filter((a) => a.status === 'failed').length;
-    const skipped = assertions.filter((a) => a.status === 'pending' || a.status === 'skipped').length;
-    const relFile = suite.name ? path.relative(process.cwd(), suite.name) : 'unknown';
-    const durationMs =
-      typeof suite.endTime === 'number' && typeof suite.startTime === 'number'
-        ? Math.max(0, Math.round(suite.endTime - suite.startTime))
-        : 0;
-    return {
-      file: relFile,
-      status: failed > 0 || suite.status === 'failed' ? 'failed' : 'passed',
-      passed,
-      failed,
-      skipped,
-      durationMs,
-    };
-  });
-
-  return {
-    available: true,
-    generatedAt: raw.startTime ? new Date(raw.startTime).toISOString() : new Date().toISOString(),
-    totalSuites: suites.length,
-    totalTests: raw.numTotalTests ?? suites.reduce((acc, s) => acc + s.passed + s.failed + s.skipped, 0),
-    passedTests: raw.numPassedTests ?? suites.reduce((acc, s) => acc + s.passed, 0),
-    failedTests: raw.numFailedTests ?? suites.reduce((acc, s) => acc + s.failed, 0),
-    skippedTests: raw.numPendingTests ?? suites.reduce((acc, s) => acc + s.skipped, 0),
-    suites,
-    notes: [
-      'Metrics above are loaded directly from the latest automated Vitest run output (docs/test-results.json).',
-    ],
-  };
-}
-
-export function handleTestDiagnostics(_req: Request, res: Response): void {
   try {
-    res.json(readTestDiagnosticsReport());
+    const raw = JSON.parse(fs.readFileSync(reportPath, 'utf8')) as {
+      startTime?: number;
+      numTotalTests?: number;
+      numPassedTests?: number;
+      numFailedTests?: number;
+      numPendingTests?: number;
+      testResults?: Array<{
+        name?: string;
+        status?: string;
+        startTime?: number;
+        endTime?: number;
+        assertionResults?: Array<{ status?: string }>;
+      }>;
+    };
+
+    const suites: TestSuiteFileSummary[] = (raw.testResults || []).map((suite) => {
+      const assertions = suite.assertionResults || [];
+      const passed = assertions.filter((a) => a.status === 'passed').length;
+      const failed = assertions.filter((a) => a.status === 'failed').length;
+      const skipped = assertions.filter((a) => a.status === 'pending' || a.status === 'skipped').length;
+      const relFile = suite.name ? path.relative(process.cwd(), suite.name) : 'unknown';
+      const durationMs =
+        typeof suite.endTime === 'number' && typeof suite.startTime === 'number'
+          ? Math.max(0, Math.round(suite.endTime - suite.startTime))
+          : 0;
+      return {
+        file: relFile,
+        status: failed > 0 || suite.status === 'failed' ? 'failed' : 'passed',
+        passed,
+        failed,
+        skipped,
+        durationMs,
+      };
+    });
+
+    const payload: TestCoverageDashboardResponse = {
+      available: true,
+      generatedAt: raw.startTime ? new Date(raw.startTime).toISOString() : new Date().toISOString(),
+      totalSuites: suites.length,
+      totalTests: raw.numTotalTests ?? suites.reduce((acc, s) => acc + s.passed + s.failed + s.skipped, 0),
+      passedTests: raw.numPassedTests ?? suites.reduce((acc, s) => acc + s.passed, 0),
+      failedTests: raw.numFailedTests ?? suites.reduce((acc, s) => acc + s.failed, 0),
+      skippedTests: raw.numPendingTests ?? suites.reduce((acc, s) => acc + s.skipped, 0),
+      suites,
+      notes: [
+        'Metrics above are loaded directly from the latest automated Vitest run output (docs/test-results.json).',
+      ],
+    };
+    res.json(payload);
   } catch {
     res.status(500).json({ error: 'Unable to parse automated test diagnostics report.' });
-  }
-}
-
-export function handleGetAuditLogs(req: AuthenticatedRequest, res: Response): void {
-  const limitParam = Number(req.query.limit || 50);
-  const limit = Number.isFinite(limitParam) ? Math.min(Math.max(1, limitParam), 200) : 50;
-  res.json({ logs: listRecentAuditLogs(limit) });
-}
-
-export async function handleDeveloperOverview(
-  req: AuthenticatedRequest,
-  res: Response,
-  next: NextFunction
-): Promise<void> {
-  try {
-    const health = await runLiveHealthChecks({ refresh: req.query.refresh === 'true' });
-    const mlEvaluation = evaluateClassifier();
-    const testDiagnostics = readTestDiagnosticsReport();
-    const recentAuditLogs = listRecentAuditLogs(50);
-    res.json({
-      health,
-      mlEvaluation,
-      testDiagnostics,
-      recentAuditLogs,
-    });
-  } catch (err) {
-    next(err);
   }
 }
 
@@ -987,15 +700,6 @@ export function handleSubmitFeedback(req: AuthenticatedRequest, res: Response, n
       expectedVerdict: parsed.expectedVerdict,
       notes: parsed.notes,
       samplePreview: parsed.samplePreview,
-    });
-    recordAuditEvent({
-      eventType: 'feedback_submitted',
-      severity: 'info',
-      route: req.originalUrl,
-      statusCode: 201,
-      actorUid: req.user!.uid,
-      actorEmail: req.user!.email,
-      detail: `Submitted ${parsed.expectedVerdict} feedback for ${parsed.inputType} scan.`,
     });
     res.status(201).json({ feedback });
   } catch (err) {

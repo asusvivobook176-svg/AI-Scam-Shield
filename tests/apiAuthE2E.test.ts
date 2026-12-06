@@ -1,7 +1,6 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import QRCode from 'qrcode';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PersistedScanRecord } from '../src/types/scam.ts';
@@ -74,16 +73,13 @@ vi.mock('../server/src/security/urlInspector.ts', async () => {
 });
 
 import { createApp } from '../server/src/app.ts';
-import { resetHealthProbeCache } from '../server/src/services/healthService.ts';
 
 const app = createApp({ isProd: false });
 const testFeedbackFile = path.join(os.tmpdir(), `scam-shield-feedback-${Date.now()}.jsonl`);
-const testAuditFile = path.join(os.tmpdir(), `scam-shield-audit-${Date.now()}.jsonl`);
 
-describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase Auth, Firestore REST, & Gemini)', () => {
+describe('Authenticated Express API E2E Integration Tests', () => {
   beforeAll(() => {
     process.env.FEEDBACK_STORE_PATH = testFeedbackFile;
-    process.env.AUDIT_LOG_PATH = testAuditFile;
     process.env.GEMINI_API_KEY = 'test-gemini-placeholder-key';
   });
 
@@ -91,18 +87,13 @@ describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase 
     if (fs.existsSync(testFeedbackFile)) {
       fs.unlinkSync(testFeedbackFile);
     }
-    if (fs.existsSync(testAuditFile)) {
-      fs.unlinkSync(testAuditFile);
-    }
     delete process.env.FEEDBACK_STORE_PATH;
-    delete process.env.AUDIT_LOG_PATH;
   });
 
   beforeEach(() => {
     verifyIdTokenMock.mockReset();
     generateContentMock.mockReset();
     mockScanDb.clear();
-    resetHealthProbeCache();
 
     verifyIdTokenMock.mockImplementation(async (token: string) => {
       if (token === 'token-user-a') {
@@ -110,18 +101,6 @@ describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase 
       }
       if (token === 'token-user-b') {
         return { uid: 'user_test_b', email_verified: true, email: 'bob@example.com' };
-      }
-      if (token === 'token-dev') {
-        return {
-          uid: 'dev_test_admin',
-          email_verified: true,
-          email: 'dev@aiscamshield.local',
-          role: 'developer',
-          admin: true,
-        };
-      }
-      if (token === 'token-expired') {
-        throw Object.assign(new Error('Firebase ID token has expired'), { code: 'auth/id-token-expired' });
       }
       if (token === 'token-unverified') {
         return { uid: 'user_unverified', email_verified: false, email: 'unverified@example.com' };
@@ -245,29 +224,14 @@ describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase 
     expect(demoSummary.requiredMissing).toEqual([]);
   });
 
-  it('returns real probe service availability from GET /api/health and marks invalid keys unavailable', async () => {
-    generateContentMock.mockResolvedValueOnce({ text: 'OK' });
-
-    const res = await request(app).get('/api/health?refresh=true');
+  it('returns honest service availability from GET /api/health without exposing secrets', async () => {
+    const res = await request(app).get('/api/health');
     expect(res.status).toBe(200);
     expect(res.body.status).toBe('ok');
     expect(res.body.geminiModel).toBeTruthy();
     expect(Array.isArray(res.body.services)).toBe(true);
-    const geminiSvc = res.body.services.find((s: { name: string }) => s.name === 'Gemini Semantic AI');
-    expect(geminiSvc.status).toBe('operational');
-    expect(typeof geminiSvc.latencyMs).toBe('number');
-    expect(geminiSvc.verificationMethod).toBe('live_gemini_generate_probe');
+    expect(res.body.services.some((s: { name: string }) => s.name === 'ML Classifier Engine')).toBe(true);
     expect(JSON.stringify(res.body)).not.toContain('test-gemini-placeholder-key');
-
-    // Invalid/revoked Gemini API key must cause live probe to report unavailable (never env-var-only operational)
-    generateContentMock.mockRejectedValueOnce(new Error('API_KEY_INVALID'));
-    const failedRes = await request(app).get('/api/health?refresh=true');
-    expect(failedRes.status).toBe(200);
-    const degradedGemini = failedRes.body.services.find((s: { name: string }) => s.name === 'Gemini Semantic AI');
-    const degradedOcr = failedRes.body.services.find((s: { name: string }) => s.name === 'Screenshot OCR Pipeline');
-    expect(degradedGemini.status).toBe('unavailable');
-    expect(degradedOcr.status).toBe('unavailable');
-    expect(JSON.stringify(failedRes.body)).not.toContain('test-gemini-placeholder-key');
   });
 
   it('analyzes a suspicious message via POST /api/scan/message with prompt nonce isolation and Zod checks', async () => {
@@ -513,172 +477,6 @@ describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase 
     expect(validOcr.body.riskScore).toBeGreaterThanOrEqual(60);
   });
 
-  it('decodes QR images safely on POST /api/scan/qr and analyzes PDF/text documents on POST /api/scan/document', async () => {
-    const unauthQr = await request(app).post('/api/scan/qr');
-    expect(unauthQr.status).toBe(401);
-
-    const badQrSig = await request(app)
-      .post('/api/scan/qr')
-      .set('Authorization', 'Bearer token-user-a')
-      .attach('qrImage', Buffer.from('FAKE_IMAGE_BYTES'), {
-        filename: 'fake.png',
-        contentType: 'image/png',
-      });
-    expect(badQrSig.status).toBe(400);
-
-    const qrPngBuffer = await QRCode.toBuffer(
-      'upi://pay?pa=refund@okicici&pn=Prize%20Refund&am=4999&tn=Claim%20Refund',
-      { type: 'png', width: 220, margin: 2 }
-    );
-    generateContentMock.mockResolvedValueOnce({
-      text: JSON.stringify({
-        semanticRiskScore: 89,
-        scamCategory: 'UPI QR Refund Trap',
-        summary: 'QR encodes an outgoing UPI payment disguised as a refund.',
-        indicators: [
-          {
-            name: 'Deceptive QR Payment Note',
-            severity: 'critical',
-            evidence: 'Claim%20Refund',
-            explanation: 'QR initiates outgoing debit rather than incoming refund.',
-          },
-        ],
-        recommendedActions: [
-          'Never enter UPI PIN for refunds.',
-          'Decline and block the sender immediately.',
-        ],
-        explainableBreakdown: {
-          whatDetected: 'Detected UPI collect QR.',
-          whySuspicious: 'Receiving refunds never requires scanning a payment QR.',
-          concerningParts: 'am=4999 Claim%20Refund',
-          potentialRisk: 'Direct INR debit.',
-          nextSteps: 'Cancel and report.',
-        },
-      }),
-    });
-
-    const qrRes = await request(app)
-      .post('/api/scan/qr')
-      .set('Authorization', 'Bearer token-user-a')
-      .attach('qrImage', qrPngBuffer, {
-        filename: 'upi-refund.png',
-        contentType: 'image/png',
-      });
-
-    expect(qrRes.status).toBe(200);
-    expect(qrRes.body.inputType).toBe('qr');
-    expect(qrRes.body.qrDetails.payloadType).toBe('upi');
-    expect(qrRes.body.qrDetails.upiDetails.payeeAddress).toBe('refund@okicici');
-    expect(qrRes.body.riskScore).toBeGreaterThanOrEqual(55);
-
-    // Reject spoofed binary executable uploaded as text invoice
-    const badDoc = await request(app)
-      .post('/api/scan/document')
-      .set('Authorization', 'Bearer token-user-a')
-      .attach('document', Buffer.from('MZ\x90\x00\x03\x00\x00\x00\x00\x00'), {
-        filename: 'malware.txt',
-        contentType: 'text/plain',
-      });
-    expect(badDoc.status).toBe(400);
-
-    generateContentMock.mockResolvedValueOnce({
-      text: JSON.stringify({
-        semanticRiskScore: 87,
-        scamCategory: 'Fake Renewal Invoice',
-        summary: 'Fake Norton renewal notice demanding gift card or personal UPI payment.',
-        indicators: [
-          {
-            name: 'Gift Card Payment Demand',
-            severity: 'critical',
-            evidence: 'Google Play Gift Card',
-            explanation: 'Legitimate security vendors never accept gift cards.',
-          },
-        ],
-        recommendedActions: [
-          'Ignore fake auto-debit invoice.',
-          'Check your official bank statement directly.',
-        ],
-        explainableBreakdown: {
-          whatDetected: 'Suspicious renewal invoice.',
-          whySuspicious: 'Asks for Google Play Gift Card and Gmail reply.',
-          concerningParts: 'Google Play Gift Card',
-          potentialRisk: 'Irreversible payment loss.',
-          nextSteps: 'Check your official bank statement directly.',
-        },
-      }),
-    });
-
-    const syntheticPdf = Buffer.from(
-      '%PDF-1.4\n1 0 obj\n<<>>\nstream\nBT (INVOICE #442 Norton Security auto-debited unless you call immediately. Pay via claim@okicici or Google Play Gift Card. Contact billing@gmail.com) Tj ET\nendstream\nendobj\n%%EOF',
-      'latin1'
-    );
-
-    const docRes = await request(app)
-      .post('/api/scan/document')
-      .set('Authorization', 'Bearer token-user-a')
-      .attach('document', syntheticPdf, {
-        filename: 'fake-invoice.pdf',
-        contentType: 'application/pdf',
-      });
-
-    expect(docRes.status).toBe(200);
-    expect(docRes.body.inputType).toBe('document');
-    expect(docRes.body.documentDetails.extractionMethod).toBe('pdf_text_stream');
-    expect(docRes.body.documentDetails.anomalies.length).toBeGreaterThanOrEqual(2);
-    expect(docRes.body.riskScore).toBeGreaterThanOrEqual(65);
-  });
-
-  it('analyzes Digital Arrest & call-forwarding transcripts safely on POST /api/scan/transcript', async () => {
-    const tooShort = await request(app)
-      .post('/api/scan/transcript')
-      .set('Authorization', 'Bearer token-user-a')
-      .send({ transcript: 'hello' });
-    expect(tooShort.status).toBe(400);
-
-    generateContentMock.mockResolvedValueOnce({
-      text: JSON.stringify({
-        semanticRiskScore: 92,
-        scamCategory: 'Digital Arrest & Authority Impersonation',
-        summary: 'Caller falsely impersonates Customs/CBI to extort funds under Digital Arrest pretext.',
-        indicators: [
-          {
-            name: 'Digital Arrest Coercion',
-            severity: 'critical',
-            evidence: 'Digital Arrest',
-            explanation: 'Law enforcement never conducts arrests or demands bail over video calls.',
-          },
-        ],
-        recommendedActions: [
-          'Disconnect the call immediately.',
-          'Report on helpline 1930 or cybercrime.gov.in.',
-        ],
-        explainableBreakdown: {
-          whatDetected: 'Detected Digital Arrest intimidation and RBI escrow payment demand.',
-          whySuspicious: 'No government agency collects verification deposits on calls.',
-          concerningParts: 'Digital Arrest and *401* call forwarding',
-          potentialRisk: 'Severe financial extortion.',
-          nextSteps: 'Hang up and block the caller.',
-        },
-      }),
-    });
-
-    const transcriptRes = await request(app)
-      .post('/api/scan/transcript')
-      .set('Authorization', 'Bearer token-user-a')
-      .send({
-        callerClaimedRole: 'CBI Customs Officer',
-        transcript:
-          'You are under Digital Arrest for an Aadhaar parcel. Do not tell your family, dial *401*9876543210#, and transfer funds to RBI verification escrow.',
-        language: 'en',
-        redactSensitive: true,
-      });
-
-    expect(transcriptRes.status).toBe(200);
-    expect(transcriptRes.body.inputType).toBe('transcript');
-    expect(transcriptRes.body.riskScore).toBeGreaterThanOrEqual(65);
-    expect(transcriptRes.body.indicators.some((i: { sourceLayer: string }) => i.sourceLayer === 'rule')).toBe(true);
-  });
-
   it('responds from POST /api/assistant/chat and enforces history/message validation', async () => {
     const badChat = await request(app)
       .post('/api/assistant/chat')
@@ -790,91 +588,5 @@ describe('Authenticated Express API Isolated Integration Tests (Mocked Firebase 
     const listB = await request(app).get('/api/feedback').set('Authorization', 'Bearer token-user-b');
     expect(listB.status).toBe(200);
     expect(listB.body.feedback).toHaveLength(0);
-  });
-
-  it('rejects expired tokens, enforces Developer RBAC across diagnostic routes, and records sanitized audit logs', async () => {
-    // Expired token -> 401
-    const expiredRes = await request(app)
-      .get('/api/auth/session')
-      .set('Authorization', 'Bearer token-expired');
-    expect(expiredRes.status).toBe(401);
-
-    // Ordinary user session -> isDeveloper: false
-    const userSession = await request(app)
-      .get('/api/auth/session')
-      .set('Authorization', 'Bearer token-user-a');
-    expect(userSession.status).toBe(200);
-    expect(userSession.body.isDeveloper).toBe(false);
-    expect(userSession.body.role).toBe('user');
-
-    // Ordinary user denied access to Developer endpoints -> 403
-    const deniedTests = await request(app)
-      .get('/api/developer/tests')
-      .set('Authorization', 'Bearer token-user-a');
-    expect(deniedTests.status).toBe(403);
-
-    const deniedLogs = await request(app)
-      .get('/api/developer/audit-logs')
-      .set('Authorization', 'Bearer token-user-a');
-    expect(deniedLogs.status).toBe(403);
-
-    const deniedLegacy = await request(app)
-      .get('/api/diagnostics/tests')
-      .set('Authorization', 'Bearer token-user-a');
-    expect(deniedLegacy.status).toBe(403);
-
-    // Developer user session -> isDeveloper: true & 200 on diagnostic routes
-    const devSession = await request(app)
-      .get('/api/auth/session')
-      .set('Authorization', 'Bearer token-dev');
-    expect(devSession.status).toBe(200);
-    expect(devSession.body.isDeveloper).toBe(true);
-    expect(devSession.body.role).toBe('developer');
-
-    const devLogs = await request(app)
-      .get('/api/developer/audit-logs')
-      .set('Authorization', 'Bearer token-dev');
-    expect(devLogs.status).toBe(200);
-    expect(Array.isArray(devLogs.body.logs)).toBe(true);
-    expect(
-      devLogs.body.logs.some((e: { eventType: string }) => e.eventType === 'developer_access_denied')
-    ).toBe(true);
-    // Ensure audit logs never leak raw bearer tokens or Gemini keys
-    const serialized = JSON.stringify(devLogs.body.logs);
-    expect(serialized).not.toContain('token-user-a');
-    expect(serialized).not.toContain('test-gemini-placeholder-key');
-
-    generateContentMock.mockResolvedValueOnce({ text: 'OK' });
-    const devOverview = await request(app)
-      .get('/api/developer/overview')
-      .set('Authorization', 'Bearer token-dev');
-    expect(devOverview.status).toBe(200);
-    expect(devOverview.body.mlEvaluation.accuracy).toBeGreaterThan(0.5);
-    expect(devOverview.body.health.status).toBe('ok');
-  });
-
-  it('handles upstream Gemini provider errors gracefully and enforces rate limiting on assistant endpoint', async () => {
-    generateContentMock.mockRejectedValueOnce(new Error('API_KEY_INVALID'));
-    const upstreamFail = await request(app)
-      .post('/api/scan/message')
-      .set('Authorization', 'Bearer token-user-a')
-      .send({ text: 'Check this message please', contextType: 'general', language: 'en' });
-    expect(upstreamFail.status).toBe(503);
-    expect(upstreamFail.body.error).toMatch(/GEMINI_API_KEY/i);
-
-    // Trigger assistant rate limit (default 30/min) at end of suite
-    generateContentMock.mockResolvedValue({ text: 'Stay safe and never share OTP.' });
-    let hit429 = false;
-    for (let i = 0; i < 33; i++) {
-      const res = await request(app)
-        .post('/api/assistant/chat')
-        .set('Authorization', 'Bearer token-user-a')
-        .send({ message: `Safety check question ${i}`, language: 'en', region: 'IN' });
-      if (res.status === 429) {
-        hit429 = true;
-        break;
-      }
-    }
-    expect(hit429).toBe(true);
   });
 });

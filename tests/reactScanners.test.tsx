@@ -10,8 +10,6 @@ const {
   scanUrlApiMock,
   scanEmailApiMock,
   scanScreenshotApiMock,
-  scanQrApiMock,
-  scanDocumentApiMock,
   saveScanToFirestoreMock,
   toggleRecommendationMock,
 } = vi.hoisted(() => ({
@@ -20,8 +18,6 @@ const {
   scanUrlApiMock: vi.fn(),
   scanEmailApiMock: vi.fn(),
   scanScreenshotApiMock: vi.fn(),
-  scanQrApiMock: vi.fn(),
-  scanDocumentApiMock: vi.fn(),
   saveScanToFirestoreMock: vi.fn(),
   toggleRecommendationMock: vi.fn(async () => undefined),
 }));
@@ -35,8 +31,6 @@ vi.mock('../src/services/apiClient', () => ({
   scanUrlApi: scanUrlApiMock,
   scanEmailApi: scanEmailApiMock,
   scanScreenshotApi: scanScreenshotApiMock,
-  scanQrApi: scanQrApiMock,
-  scanDocumentApi: scanDocumentApiMock,
   submitDetectionFeedbackApi: vi.fn(async () => ({
     feedback: { id: 'fb_test_1' },
   })),
@@ -49,10 +43,8 @@ vi.mock('../src/services/firestoreService', () => ({
 }));
 
 import { AuthGateCard } from '../src/components/AuthGateCard';
-import { DocumentAnalyzerPage } from '../src/pages/DocumentAnalyzerPage';
 import { EmailAnalyzerPage } from '../src/pages/EmailAnalyzerPage';
 import { MessageScannerPage } from '../src/pages/MessageScannerPage';
-import { QrScannerPage } from '../src/pages/QrScannerPage';
 import { ScreenshotAnalyzerPage } from '../src/pages/ScreenshotAnalyzerPage';
 import { UrlScannerPage } from '../src/pages/UrlScannerPage';
 
@@ -284,69 +276,5 @@ describe('React Scanner & Authentication UI Tests', () => {
 
     unmount();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview-url');
-  });
-
-  it('QrScannerPage validates image file types and renders decoded QR payload card on success', async () => {
-    scanQrApiMock.mockResolvedValueOnce({
-      ...SAMPLE_ANALYSIS,
-      inputType: 'qr',
-      qrDetails: {
-        decodedPayload: 'upi://pay?pa=refund@okicici&am=4999&tn=Claim%20Refund',
-        payloadType: 'upi',
-        upiDetails: {
-          payeeAddress: 'refund@okicici',
-          payeeName: 'Prize Refund',
-          amount: '4999',
-          note: 'Claim Refund',
-        },
-        neverOpenedNotice: 'QR payload was decoded strictly offline in memory.',
-      },
-    });
-
-    const { container } = render(<QrScannerPage language="en" onAskAssistant={vi.fn()} />);
-    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement;
-
-    const badFile = new File(['hello'], 'not-image.txt', { type: 'text/plain' });
-    fireEvent.change(fileInput, { target: { files: [badFile] } });
-    expect(screen.getByText(/Only PNG, JPG, and JPEG QR code images are supported/i)).toBeInTheDocument();
-
-    const qrPng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'upi-qr.png', {
-      type: 'image/png',
-    });
-    fireEvent.change(fileInput, { target: { files: [qrPng] } });
-    fireEvent.click(screen.getByRole('button', { name: /Decode & Inspect QR/i }));
-
-    await waitFor(() => {
-      expect(scanQrApiMock).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Decoded QR Payload/i)).toBeInTheDocument();
-      expect(screen.getByText('refund@okicici')).toBeInTheDocument();
-    });
-  });
-
-  it('DocumentAnalyzerPage loads synthetic suspicious invoice sample and displays forensic anomalies', async () => {
-    scanDocumentApiMock.mockResolvedValueOnce({
-      ...SAMPLE_ANALYSIS,
-      inputType: 'document',
-      documentDetails: {
-        fileName: 'fake-norton-renewal-invoice.txt',
-        mimeType: 'text/plain',
-        extractionMethod: 'utf8_text',
-        extractedLength: 312,
-        anomalies: [
-          'Corporate/authority document requests payment to personal-style UPI handle (billing-desk91@okicici).',
-        ],
-      },
-    });
-
-    render(<DocumentAnalyzerPage language="en" onAskAssistant={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Load Suspicious Renewal Invoice Sample/i }));
-    expect(screen.getByText('fake-norton-renewal-invoice.txt')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /Analyze Document Forensics/i }));
-    await waitFor(() => {
-      expect(scanDocumentApiMock).toHaveBeenCalledTimes(1);
-      expect(screen.getByText(/Document & Invoice Forensics/i)).toBeInTheDocument();
-      expect(screen.getByText(/personal-style UPI handle/i)).toBeInTheDocument();
-    });
   });
 });

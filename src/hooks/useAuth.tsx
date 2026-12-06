@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, googleAuthProvider } from '../lib/firebase';
-import { fetchAuthSessionApi, fetchHealthApi } from '../services/apiClient';
+import { fetchHealthApi } from '../services/apiClient';
 import {
   ensureUserDocuments,
   readDemoSettings,
@@ -16,7 +16,6 @@ interface AuthContextValue {
   signingIn: boolean;
   authError: string | null;
   settings: UserSettingsData;
-  isDeveloper?: boolean;
   demoModeAvailable?: boolean;
   isDemoSession?: boolean;
   signInWithGoogle: () => Promise<void>;
@@ -51,20 +50,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [settings, setSettings] = useState<UserSettingsData>(DEFAULT_SETTINGS);
-  const [isDeveloper, setIsDeveloper] = useState(false);
   const [demoModeAvailable, setDemoModeAvailable] = useState<boolean>(
     import.meta.env.VITE_DEMO_MODE === 'true'
   );
   const [isDemoSession, setIsDemoSession] = useState(false);
-
-  const syncDeveloperRole = useCallback(async (token: string) => {
-    try {
-      const session = await fetchAuthSessionApi(token);
-      setIsDeveloper(Boolean(session.isDeveloper));
-    } catch {
-      setIsDeveloper(false);
-    }
-  }, []);
 
   useEffect(() => {
     fetchHealthApi()
@@ -78,33 +67,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setIsDemoSession(false);
         setUser(firebaseUser);
         try {
-          const [loaded, token] = await Promise.all([
-            ensureUserDocuments({
-              uid: firebaseUser.uid,
-              displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Security Analyst',
-              email: firebaseUser.email || 'user@example.com',
-              photoURL: firebaseUser.photoURL,
-            }),
-            firebaseUser.getIdToken(),
-          ]);
+          const loaded = await ensureUserDocuments({
+            uid: firebaseUser.uid,
+            displayName: firebaseUser.displayName || firebaseUser.email?.split('@')[0] || 'Security Analyst',
+            email: firebaseUser.email || 'user@example.com',
+            photoURL: firebaseUser.photoURL,
+          });
           setSettings(loaded);
-          await syncDeveloperRole(token);
           setAuthError(null);
         } catch (err) {
           console.error('Failed to sync user profile:', err);
-          setIsDeveloper(false);
         }
       } else {
         setUser((prev) => (prev?.uid === DEMO_USER.uid ? prev : null));
-        if (!isDemoSession) {
-          setSettings(DEFAULT_SETTINGS);
-          setIsDeveloper(false);
-        }
+        if (!isDemoSession) setSettings(DEFAULT_SETTINGS);
       }
       setAuthReady(true);
     });
     return unsub;
-  }, [isDemoSession, syncDeveloperRole]);
+  }, [isDemoSession]);
 
   const signInWithGoogle = useCallback(async () => {
     setSigningIn(true);
@@ -127,18 +108,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSettings(readDemoSettings());
     setAuthError(null);
     setAuthReady(true);
-    void syncDeveloperRole('demo-offline-token');
-  }, [demoModeAvailable, syncDeveloperRole]);
+  }, [demoModeAvailable]);
 
   const logout = useCallback(async () => {
     if (isDemoSession) {
       setIsDemoSession(false);
       setUser(null);
       setSettings(DEFAULT_SETTINGS);
-      setIsDeveloper(false);
       return;
     }
-    setIsDeveloper(false);
     await signOut(auth);
   }, [isDemoSession]);
 
@@ -178,7 +156,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signingIn,
         authError,
         settings,
-        isDeveloper,
         demoModeAvailable,
         isDemoSession,
         signInWithGoogle,
@@ -198,4 +175,3 @@ export function useAuth(): AuthContextValue {
   if (!ctx) throw new Error('useAuth must be used inside AuthProvider');
   return ctx;
 }
-

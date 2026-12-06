@@ -1,16 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import {
-  Calendar,
-  CheckSquare,
-  Clock,
-  Download,
-  History,
-  Loader2,
-  Search,
-  ShieldAlert,
-  Square,
-  Trash2,
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Calendar, CheckSquare, History, Loader2, Search, ShieldAlert, Square, Trash2 } from 'lucide-react';
 import { AuthGateCard } from '../components/AuthGateCard';
 import { useAuth } from '../hooks/useAuth';
 import {
@@ -19,9 +8,8 @@ import {
   listUserScansFromFirestore,
   toggleRecommendationCompleted,
 } from '../services/firestoreService';
-import type { PersistedScanRecord, ScanInputType, SupportedLanguage } from '../types/scam';
+import type { PersistedScanRecord, SupportedLanguage } from '../types/scam';
 import { RISK_LABELS_BY_LANG, RISK_META, UI_COPY } from '../utils/i18n';
-import { generatePersistedScanPdfReport } from '../utils/pdfReport';
 import { type DateRangePreset, filterScansByDateRange } from '../utils/scanFilters';
 
 export function ScanHistoryPage({
@@ -38,8 +26,7 @@ export function ScanHistoryPage({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'all' | ScanInputType>('all');
-  const [viewMode, setViewMode] = useState<'list' | 'timeline'>('list');
+  const [typeFilter, setTypeFilter] = useState<'all' | 'message' | 'url' | 'email' | 'screenshot'>('all');
   const [datePreset, setDatePreset] = useState<DateRangePreset>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
@@ -137,80 +124,15 @@ export function ScanHistoryPage({
     return matchesType && matchesSearch;
   });
 
-  const timelineGroups = useMemo(() => {
-    const groups = new Map<string, PersistedScanRecord[]>();
-    for (const s of filtered) {
-      const dateKey = (s.createdAt || '').slice(0, 10) || 'Unknown';
-      const arr = groups.get(dateKey) || [];
-      arr.push(s);
-      groups.set(dateKey, arr);
-    }
-    return Array.from(groups.entries()).sort((a, b) => b[0].localeCompare(a[0]));
-  }, [filtered]);
-
-  const timelineInsights = useMemo(() => {
-    const catMap = new Map<string, number>();
-    for (const s of filtered) {
-      catMap.set(s.scamCategory, (catMap.get(s.scamCategory) ?? 0) + 1);
-    }
-    const recurringCategories = Array.from(catMap.entries())
-      .filter(([, count]) => count >= 2)
-      .sort((a, b) => b[1] - a[1]);
-
-    const sortedAsc = [...filtered].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    const half = Math.floor(sortedAsc.length / 2);
-    const earlierAvg =
-      half > 0 ? Math.round(sortedAsc.slice(0, half).reduce((sum, s) => sum + s.riskScore, 0) / half) : null;
-    const recentAvg =
-      half > 0
-        ? Math.round(
-            sortedAsc.slice(half).reduce((sum, s) => sum + s.riskScore, 0) / (sortedAsc.length - half)
-          )
-        : null;
-
-    return { recurringCategories, earlierAvg, recentAvg };
-  }, [filtered]);
-
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-100">
-            {copy.headers.historyTitle}
-          </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            {copy.headers.historySubtitle}
-          </p>
-        </div>
-
-        <div
-          role="group"
-          aria-label="History View Mode"
-          className="inline-flex items-center gap-1 p-1 bg-[#0B1222] border border-slate-800 rounded-lg self-start"
-        >
-          <button
-            type="button"
-            onClick={() => setViewMode('list')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              viewMode === 'list' ? 'bg-cyan-500 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            Vault List
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('timeline')}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap ${
-              viewMode === 'timeline'
-                ? 'bg-cyan-500 text-slate-950 font-semibold'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
-          >
-            <Clock className="w-3.5 h-3.5" />
-            Threat Timeline
-          </button>
-        </div>
+      <div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-100">
+          {copy.headers.historyTitle}
+        </h1>
+        <p className="text-sm text-slate-400 mt-1">
+          {copy.headers.historySubtitle}
+        </p>
       </div>
 
       {/* Filters */}
@@ -228,12 +150,12 @@ export function ScanHistoryPage({
           </div>
 
           <div className="flex flex-wrap items-center gap-1 p-1 bg-[#0B1222] border border-slate-800 rounded-lg self-start">
-            {(['all', 'message', 'url', 'email', 'screenshot', 'qr', 'document', 'transcript'] as const).map((t) => (
+            {(['all', 'message', 'url', 'email', 'screenshot'] as const).map((t) => (
               <button
                 key={t}
                 type="button"
                 onClick={() => setTypeFilter(t)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-md text-xs font-medium capitalize transition-colors cursor-pointer ${
                   typeFilter === t
                     ? 'bg-cyan-500 text-slate-950 font-semibold'
                     : 'text-slate-400 hover:text-slate-100'
@@ -319,33 +241,14 @@ export function ScanHistoryPage({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* List or Chronological Threat Timeline */}
+        {/* List */}
         <div className="lg:col-span-5 bg-[#0B1222] border border-slate-800 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
             <span className="inline-flex items-center gap-2 font-medium text-slate-200">
-              {viewMode === 'timeline' ? (
-                <Clock className="w-4 h-4 text-cyan-400" />
-              ) : (
-                <History className="w-4 h-4 text-cyan-400" />
-              )}
-              {viewMode === 'timeline' ? `Personal Threat Timeline (${filtered.length})` : `Saved Records (${filtered.length})`}
+              <History className="w-4 h-4 text-cyan-400" />
+              Saved Records ({filtered.length})
             </span>
-            {viewMode === 'timeline' && timelineInsights.earlierAvg !== null && timelineInsights.recentAvg !== null && (
-              <span className="font-mono text-[11px] text-slate-400">
-                Trend: {timelineInsights.earlierAvg} → {timelineInsights.recentAvg}/100
-              </span>
-            )}
           </div>
-
-          {viewMode === 'timeline' && timelineInsights.recurringCategories.length > 0 && (
-            <div className="px-5 py-2.5 bg-[#070C18] border-b border-slate-800/80 text-[11px] text-amber-300">
-              Recurring pattern:{' '}
-              {timelineInsights.recurringCategories
-                .slice(0, 2)
-                .map(([cat, count]) => `${cat} (${count}x)`)
-                .join(' · ')}
-            </div>
-          )}
 
           {loading ? (
             <div className="p-5 space-y-3">
@@ -356,44 +259,6 @@ export function ScanHistoryPage({
           ) : filtered.length === 0 ? (
             <div className="p-8 text-center text-xs text-slate-400">
               No scan records match your current filter.
-            </div>
-          ) : viewMode === 'timeline' ? (
-            <div className="max-h-[640px] overflow-y-auto p-4 space-y-5">
-              {timelineGroups.map(([dateKey, items]) => (
-                <div key={dateKey} className="space-y-2">
-                  <div className="text-[11px] font-mono font-semibold text-cyan-400 sticky top-0 bg-[#0B1222] py-1">
-                    {dateKey} ({items.length} scan{items.length > 1 ? 's' : ''})
-                  </div>
-                  <div className="pl-3 border-l border-slate-800 space-y-2">
-                    {items.map((scan) => {
-                      const meta = RISK_META[scan.riskLevel];
-                      const isSelected = selectedScan?.id === scan.id;
-                      return (
-                        <button
-                          key={scan.id}
-                          type="button"
-                          onClick={() => void handleSelect(scan.id)}
-                          className={`w-full text-left p-3 rounded-lg border transition-colors cursor-pointer space-y-1 ${
-                            isSelected
-                              ? 'bg-cyan-500/10 border-cyan-500/40'
-                              : 'bg-[#070C18] border-slate-800/80 hover:border-slate-700'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2 text-xs">
-                            <span className={`font-semibold ${meta.textColor}`}>
-                              {scan.riskScore}/100 · {scan.scamCategory}
-                            </span>
-                            <span className="font-mono text-[11px] text-slate-500 uppercase">
-                              {scan.inputType}
-                            </span>
-                          </div>
-                          <div className="text-xs text-slate-300 truncate">{scan.inputPreview}</div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
             </div>
           ) : (
             <div className="divide-y divide-slate-800/80 max-h-[640px] overflow-y-auto">
@@ -465,7 +330,7 @@ export function ScanHistoryPage({
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-4 flex-wrap">
+              <div className="flex items-start justify-between gap-4 border-b border-slate-800/80 pb-4">
                 <div>
                   <div className="text-xs font-mono text-slate-400">
                     {selectedScan.inputType.toUpperCase()} · Confidence {Math.round(selectedScan.confidence * 100)}% · Evidence: {selectedScan.evidenceStrength}
@@ -474,22 +339,12 @@ export function ScanHistoryPage({
                     {selectedScan.scamCategory}
                   </h2>
                 </div>
-                <div className="flex items-center gap-4">
-                  <button
-                    type="button"
-                    onClick={() => void generatePersistedScanPdfReport(selectedScan)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#070C18] hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium cursor-pointer whitespace-nowrap"
-                  >
-                    <Download className="w-3.5 h-3.5 text-cyan-400" />
-                    Export PDF
-                  </button>
-                  <div className="text-right">
-                    <div className={`text-2xl font-bold font-mono tabular-nums ${RISK_META[selectedScan.riskLevel].textColor}`}>
-                      {selectedScan.riskScore}/100
-                    </div>
-                    <div className={`text-xs font-medium ${RISK_META[selectedScan.riskLevel].textColor}`}>
-                      {riskLabels[selectedScan.riskLevel] || RISK_META[selectedScan.riskLevel].label}
-                    </div>
+                <div className="text-right">
+                  <div className={`text-2xl font-bold font-mono tabular-nums ${RISK_META[selectedScan.riskLevel].textColor}`}>
+                    {selectedScan.riskScore}/100
+                  </div>
+                  <div className={`text-xs font-medium ${RISK_META[selectedScan.riskLevel].textColor}`}>
+                    {riskLabels[selectedScan.riskLevel] || RISK_META[selectedScan.riskLevel].label}
                   </div>
                 </div>
               </div>

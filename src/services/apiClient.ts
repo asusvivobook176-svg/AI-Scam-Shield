@@ -1,6 +1,5 @@
 import type { EvaluationMetrics } from '../../ml/evaluation/evaluate';
 import type {
-  AuthSessionResponse,
   DetectionFeedbackRecord,
   FeedbackVerdict,
   HealthMonitorResponse,
@@ -8,7 +7,6 @@ import type {
   RiskLevel,
   ScamAnalysisResponse,
   ScanInputType,
-  SecurityAuditEvent,
   SupportedLanguage,
   TestCoverageDashboardResponse,
 } from '../types/scam';
@@ -19,15 +17,6 @@ async function handleJsonResponse<T>(res: Response): Promise<T> {
     throw new Error(payload.error || `Request failed with HTTP ${res.status}`);
   }
   return payload;
-}
-
-export async function fetchAuthSessionApi(idToken: string): Promise<AuthSessionResponse> {
-  const res = await fetch('/api/auth/session', {
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-  });
-  return handleJsonResponse<AuthSessionResponse>(res);
 }
 
 export async function scanMessageApi(
@@ -113,68 +102,6 @@ export async function scanScreenshotApi(
   return handleJsonResponse<ScamAnalysisResponse>(res);
 }
 
-export async function scanQrApi(
-  idToken: string,
-  file: File,
-  language: SupportedLanguage,
-  redactSensitive: boolean
-): Promise<ScamAnalysisResponse> {
-  const form = new FormData();
-  form.append('qrImage', file);
-  form.append('language', language);
-  form.append('redactSensitive', String(redactSensitive));
-
-  const res = await fetch('/api/scan/qr', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: form,
-  });
-  return handleJsonResponse<ScamAnalysisResponse>(res);
-}
-
-export async function scanDocumentApi(
-  idToken: string,
-  file: File,
-  language: SupportedLanguage,
-  redactSensitive: boolean
-): Promise<ScamAnalysisResponse> {
-  const form = new FormData();
-  form.append('document', file);
-  form.append('language', language);
-  form.append('redactSensitive', String(redactSensitive));
-
-  const res = await fetch('/api/scan/document', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: form,
-  });
-  return handleJsonResponse<ScamAnalysisResponse>(res);
-}
-
-export async function scanTranscriptApi(
-  idToken: string,
-  body: {
-    transcript: string;
-    callerClaimedRole: string;
-    language: SupportedLanguage;
-    redactSensitive: boolean;
-  }
-): Promise<ScamAnalysisResponse> {
-  const res = await fetch('/api/scan/transcript', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-    },
-    body: JSON.stringify(body),
-  });
-  return handleJsonResponse<ScamAnalysisResponse>(res);
-}
-
 export async function sendAssistantMessageApi(
   idToken: string,
   body: {
@@ -201,33 +128,14 @@ export async function fetchMlEvaluationApi(): Promise<EvaluationMetrics> {
   return handleJsonResponse<EvaluationMetrics>(res);
 }
 
-export async function fetchHealthApi(refresh = false): Promise<HealthMonitorResponse> {
-  const url = refresh ? '/api/health?refresh=true' : '/api/health';
-  const res = await fetch(url);
+export async function fetchHealthApi(): Promise<HealthMonitorResponse> {
+  const res = await fetch('/api/health');
   return handleJsonResponse<HealthMonitorResponse>(res);
 }
 
-export async function fetchTestDiagnosticsApi(idToken?: string): Promise<TestCoverageDashboardResponse> {
-  const res = await fetch('/api/developer/tests', {
-    headers: idToken
-      ? {
-          Authorization: `Bearer ${idToken}`,
-        }
-      : undefined,
-  });
+export async function fetchTestDiagnosticsApi(): Promise<TestCoverageDashboardResponse> {
+  const res = await fetch('/api/diagnostics/tests');
   return handleJsonResponse<TestCoverageDashboardResponse>(res);
-}
-
-export async function fetchAuditLogsApi(
-  idToken: string,
-  limit = 50
-): Promise<{ logs: SecurityAuditEvent[] }> {
-  const res = await fetch(`/api/developer/audit-logs?limit=${limit}`, {
-    headers: {
-      Authorization: `Bearer ${idToken}`,
-    },
-  });
-  return handleJsonResponse<{ logs: SecurityAuditEvent[] }>(res);
 }
 
 export async function submitDetectionFeedbackApi(
@@ -260,4 +168,3 @@ export async function fetchUserFeedbackApi(idToken: string): Promise<{ feedback:
   });
   return handleJsonResponse<{ feedback: DetectionFeedbackRecord[] }>(res);
 }
-

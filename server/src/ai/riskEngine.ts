@@ -1,10 +1,6 @@
 import type {
-  BrandImpersonationFinding,
-  DocumentForensicsDetails,
   EvidenceStrength,
   ExternalCheckResult,
-  PatternFamilyMatch,
-  QrDecodedDetails,
   RiskLevel,
   ScamAnalysisResponse,
   ScamIndicator,
@@ -32,15 +28,11 @@ export interface RiskSynthesisInput {
   rawContent?: string;
   ruleScore: number;
   ruleIndicators: ScamIndicator[];
-  matchedPatternFamilies?: PatternFamilyMatch[];
-  brandImpersonations?: BrandImpersonationFinding[];
   mlResult: MlPredictionResult;
   geminiResult: GeminiSemanticAnalysis;
   urlStructuralScore?: number | null;
   urlIndicators?: ScamIndicator[];
   urlInspection?: UrlInspectionDetails;
-  qrDetails?: QrDecodedDetails;
-  documentDetails?: DocumentForensicsDetails;
   reputationScore?: number | null;
   externalChecksPerformed: boolean;
   externalResults: ExternalCheckResult[];
@@ -273,14 +265,6 @@ export function synthesizeCalibratedRisk(input: RiskSynthesisInput): ScamAnalysi
   if (input.inputType === 'screenshot') {
     checked.push('Image magic-byte check + Gemini Vision OCR text extraction');
   }
-  if (input.inputType === 'qr' && input.qrDetails) {
-    checked.push(`Offline QR pixel decode (payload type: ${input.qrDetails.payloadType.toUpperCase()})`);
-  }
-  if (input.inputType === 'document' && input.documentDetails) {
-    checked.push(
-      `Document signature check & ${input.documentDetails.extractionMethod} extraction (${input.documentDetails.anomalies.length} invoice anomaly flag(s))`
-    );
-  }
   if (input.urlInspection) {
     checked.push(
       `SSRF-pinned URL structural & redirect inspection (${input.urlInspection.redirectChain.length} hop, lookalike brand check)`
@@ -309,13 +293,7 @@ export function synthesizeCalibratedRisk(input: RiskSynthesisInput): ScamAnalysi
     couldNotVerify.push(`Live HTTP response from target URL (${input.urlInspection.inspectionError})`);
   }
   if (input.inputType === 'screenshot') {
-    couldNotVerify.push('Visual image tampering, EXIF authenticity, or QR code target resolution unless uploaded to QR Analyzer');
-  }
-  if (input.inputType === 'qr') {
-    couldNotVerify.push('Live merchant KYC identity behind UPI/QR payee handles');
-  }
-  if (input.inputType === 'document') {
-    couldNotVerify.push('Official government GSTIN/tax portal registry verification or cryptographic PDF digital signatures');
+    couldNotVerify.push('Visual image tampering, EXIF authenticity, or QR code target resolution unless plain text appears');
   }
   if (rejectedAiIndicatorsCount > 0) {
     couldNotVerify.push(
@@ -344,8 +322,6 @@ export function synthesizeCalibratedRisk(input: RiskSynthesisInput): ScamAnalysi
       topMlTokens: input.mlResult.topTokens,
       verifiedAiIndicatorsCount: verifiedAiIndicators.length,
       rejectedAiIndicatorsCount,
-      ...(input.matchedPatternFamilies ? { matchedPatternFamilies: input.matchedPatternFamilies } : {}),
-      ...(input.brandImpersonations ? { brandImpersonations: input.brandImpersonations } : {}),
     },
     verificationSummary: {
       checked,
@@ -358,8 +334,6 @@ export function synthesizeCalibratedRisk(input: RiskSynthesisInput): ScamAnalysi
     language: input.language,
     ...(input.extractedText ? { extractedText: input.extractedText } : {}),
     ...(input.urlInspection ? { urlInspection: input.urlInspection } : {}),
-    ...(input.qrDetails ? { qrDetails: input.qrDetails } : {}),
-    ...(input.documentDetails ? { documentDetails: input.documentDetails } : {}),
     sanitizedPreview: input.sanitizedPreview,
     sanitizedHash: input.sanitizedHash,
     disclaimer: STANDARD_DISCLAIMER,

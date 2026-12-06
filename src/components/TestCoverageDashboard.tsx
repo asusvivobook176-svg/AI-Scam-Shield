@@ -1,32 +1,29 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle2, FileCheck2, Loader2, RefreshCw, XCircle } from 'lucide-react';
-import { useAuth } from '../hooks/useAuth';
 import { fetchTestDiagnosticsApi } from '../services/apiClient';
 import type { TestCoverageDashboardResponse } from '../types/scam';
 
 export function TestCoverageDashboard() {
-  const { user, getIdToken } = useAuth();
   const [report, setReport] = useState<TestCoverageDashboardResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const loadReport = useCallback(async () => {
+  const loadReport = async () => {
     setLoading(true);
     setError(null);
     try {
-      const token = user ? await getIdToken() : undefined;
-      const data = await fetchTestDiagnosticsApi(token);
+      const data = await fetchTestDiagnosticsApi();
       setReport(data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load automated test telemetry.');
     } finally {
       setLoading(false);
     }
-  }, [getIdToken, user]);
+  };
 
   useEffect(() => {
     void loadReport();
-  }, [loadReport]);
+  }, []);
 
   const passRate =
     report && report.totalTests > 0

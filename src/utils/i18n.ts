@@ -7,15 +7,10 @@ export type PageId =
   | 'scan-url'
   | 'scan-email'
   | 'scan-screenshot'
-  | 'scan-qr'
-  | 'scan-document'
-  | 'scan-transcript'
   | 'assistant'
   | 'history'
   | 'intelligence'
   | 'awareness'
-  | 'safety-plan'
-  | 'family-safety'
   | 'reporting'
   | 'playground'
   | 'settings';
@@ -106,16 +101,6 @@ export const UI_COPY: Record<
       emailSubtitle: string;
       screenshotTitle: string;
       screenshotSubtitle: string;
-      qrTitle: string;
-      qrSubtitle: string;
-      documentTitle: string;
-      documentSubtitle: string;
-      transcriptTitle: string;
-      transcriptSubtitle: string;
-      safetyPlanTitle: string;
-      safetyPlanSubtitle: string;
-      familyTitle: string;
-      familySubtitle: string;
       historyTitle: string;
       historySubtitle: string;
       intelTitle: string;
@@ -136,17 +121,12 @@ export const UI_COPY: Record<
       'scan-url': 'URL Scanner',
       'scan-email': 'Email Analyzer',
       'scan-screenshot': 'Screenshot OCR',
-      'scan-qr': 'QR Code Scanner',
-      'scan-document': 'Document Forensics',
-      'scan-transcript': 'Call Transcript Analyzer',
       assistant: 'AI Safety Assistant',
       history: 'Scan History',
       intelligence: 'Threat Intelligence',
       awareness: 'Awareness Center',
-      'safety-plan': 'Safety Plan & Alerts',
-      'family-safety': 'Family Safety Hub',
       reporting: 'Reporting & Safety',
-      playground: 'Developer Dashboard',
+      playground: 'Dev Test Lab',
       settings: 'Settings & Profile',
     },
     headers: {
@@ -160,16 +140,6 @@ export const UI_COPY: Record<
       emailSubtitle: 'Inspect email sender domains, brand impersonation, urgent payment demands, links, and suspicious attachment filenames without executing files.',
       screenshotTitle: 'Screenshot OCR Analyzer',
       screenshotSubtitle: 'Upload PNG, JPG, or JPEG screenshots of suspicious messages, fake payment receipts, or job offers. Server-side OCR extracts readable text before running the multi-layer scam engine.',
-      qrTitle: 'QR Code Scam & UPI Scanner',
-      qrSubtitle: 'Safely decode PNG/JPEG QR codes offline in memory to catch deceptive UPI refund requests and phishing links without ever opening the destination.',
-      documentTitle: 'Fake Invoice & Document Forensics',
-      documentSubtitle: 'Upload PDF, PNG, JPEG, or TXT/CSV invoices and notices to inspect payment rail mismatches, free webmail billing contacts, and coercive renewal demands.',
-      transcriptTitle: 'Call Scam Transcript Analyzer',
-      transcriptSubtitle: 'Paste phone call or voicemail transcripts to detect Digital Arrest intimidation, *401* call-forwarding tricks, RBI escrow fraud, and remote-control scams.',
-      safetyPlanTitle: 'Safe Browsing Checklist & Smart Scam Alerts',
-      safetyPlanSubtitle: 'Maintain your personal digital hygiene checklist and track cited cyber-safety advisories across India and global agencies.',
-      familyTitle: 'Consent-Based Family Safety Dashboard',
-      familySubtitle: 'Track shared digital safety habits for parents, seniors, and teens without exposing anyone’s private messages or credentials.',
       historyTitle: 'Scan History & Vault',
       historySubtitle: 'Review, filter by date, inspect, or permanently delete your private scam analysis records.',
       intelTitle: 'Threat Intelligence Dashboard',
@@ -189,17 +159,12 @@ export const UI_COPY: Record<
       'scan-url': 'URL स्कैनर',
       'scan-email': 'ईमेल विश्लेषक',
       'scan-screenshot': 'स्क्रीनशॉट OCR',
-      'scan-qr': 'QR कोड स्कैनर',
-      'scan-document': 'दस्तावेज़ फोरेंसिक',
-      'scan-transcript': 'कॉल ट्रांसक्रिप्ट जांच',
       assistant: 'AI सुरक्षा सहायक',
       history: 'स्कैन इतिहास',
       intelligence: 'खतरा विश्लेषण',
       awareness: 'जागरूकता केंद्र',
-      'safety-plan': 'सुरक्षा योजना और अलर्ट',
-      'family-safety': 'परिवार सुरक्षा हब',
       reporting: 'रिपोर्टिंग और सुरक्षा',
-      playground: 'डेवलपर डैशबोर्ड',
+      playground: 'डेव टेस्ट लैब',
       settings: 'सेटिंग्स और प्रोफ़ाइल',
     },
     headers: {
@@ -213,16 +178,6 @@ export const UI_COPY: Record<
       emailSubtitle: 'फ़ाइलें चलाए बिना प्रेषक डोमेन, नकली पहचान और संदिग्ध अटैचमेंट नामों की जांच करें।',
       screenshotTitle: 'स्क्रीनशॉट OCR विश्लेषक',
       screenshotSubtitle: 'संदिग्ध संदेश या भुगतान रसीद का PNG/JPG स्क्रीनशॉट अपलोड करें और AI विश्लेषण चलाएं।',
-      qrTitle: 'QR कोड और UPI स्कैनर',
-      qrSubtitle: 'लिंक या भुगतान खोले बिना नकली UPI रिफंड QR और फ़िशिंग लिंक की सुरक्षित जांच करें।',
-      documentTitle: 'नकली चालान और दस्तावेज़ जांच',
-      documentSubtitle: 'PDF, छवि या टेक्स्ट चालान अपलोड करें और संदिग्ध भुगतान मांग या नकली बिलिंग विवरण पहचानें।',
-      transcriptTitle: 'कॉल धोखाधड़ी ट्रांसक्रिप्ट विश्लेषक',
-      transcriptSubtitle: 'डिजिटल अरेस्ट धमकी, *401* कॉल फ़ॉरवर्डिंग और नकली बैंक कॉल पहचानने के लिए कॉल टेक्स्ट चिपकाएं।',
-      safetyPlanTitle: 'सुरक्षित ब्राउज़िंग चेकलिस्ट और स्मार्ट अलर्ट',
-      safetyPlanSubtitle: 'अपनी डिजिटल सुरक्षा आदतों को सहेजें और सत्यापित साइबर सुरक्षा सलाह पढ़ें।',
-      familyTitle: 'सहमति-आधारित परिवार सुरक्षा डैशबोर्ड',
-      familySubtitle: 'किसी के निजी संदेश देखे बिना परिवार के सदस्यों की सुरक्षा तैयारी को ट्रैक करें।',
       historyTitle: 'स्कैन इतिहास और वॉल्ट',
       historySubtitle: 'तिथि, प्रकार और कीवर्ड द्वारा अपने सहेजे गए स्कैन रिकॉर्ड देखें या हटाएं।',
       intelTitle: 'खतरा इंटेलिजेंस डैशबोर्ड',
@@ -242,15 +197,12 @@ export const UI_COPY: Record<
       'scan-url': 'URL ஸ்கேனர்',
       'scan-email': 'மின்னஞ்சல் பகுப்பாய்வி',
       'scan-screenshot': 'ஸ்கிரீன்ஷாட் OCR',
-      'scan-qr': 'QR குறியீடு ஸ்கேனர்',
-      'scan-document': 'ஆவண தடயவியல்',
       assistant: 'AI பாதுகாப்பு உதவியாளர்',
       history: 'ஸ்கேன் வரலாறு',
       intelligence: 'அச்சுறுத்தல் நுண்ணறிவு',
       awareness: 'விழிப்புணர்வு மையம்',
-      'safety-plan': 'பாதுகாப்பு திட்டம் & எச்சரிக்கைகள்',
       reporting: 'புகார் & பாதுகாப்பு',
-      playground: 'டெவலப்பர் டாஷ்போர்டு',
+      playground: 'டெவ் சோதனை ஆய்வகம்',
       settings: 'அமைப்புகள் & சுயவிவரம்',
     },
     headers: {
@@ -264,12 +216,6 @@ export const UI_COPY: Record<
       emailSubtitle: 'கோப்புகளைத் திறக்காமல் அனுப்புநர் டொமைன் மற்றும் சந்தேகத்திற்கிடமான இணைப்பு பெயர்களை ஆய்வு செய்யவும்.',
       screenshotTitle: 'ஸ்கிரீன்ஷாட் OCR பகுப்பாய்வி',
       screenshotSubtitle: 'சந்தேகத்திற்குரிய செய்திகள் அல்லது கட்டண ரசீதுகளின் PNG/JPG படங்களை பதிவேற்றி உரை பிரித்தெடுத்து ஆய்வு செய்யவும்.',
-      qrTitle: 'QR குறியீடு & UPI ஸ்கேனர்',
-      qrSubtitle: 'இணைப்பைத் திறக்காமல் போலி UPI பணம் பெறுதல் மற்றும் ஃபிஷிங் QR குறியீடுகளைப் பாதுகாப்பாகச் சரிபார்க்கவும்.',
-      documentTitle: 'போலி ரசீது & ஆவண ஆய்வு',
-      documentSubtitle: 'PDF, படம் அல்லது உரை ஆவணங்களைப் பதிவேற்றி போலி பில்லிங் மற்றும் மோசடி கட்டண கோரிக்கைகளைக் கண்டறியவும்.',
-      safetyPlanTitle: 'பாதுகாப்பான உலாவல் பட்டியல் & எச்சரிக்கைகள்',
-      safetyPlanSubtitle: 'உங்கள் தனிப்பட்ட பாதுகாப்பு பழக்கங்களைக் கண்காணித்து சரிபார்க்கப்பட்ட சைபர் எச்சரிக்கைகளைப் பார்க்கவும்.',
       historyTitle: 'ஸ்கேன் வரலாறு & பாதுகாப்பு பெட்டகம்',
       historySubtitle: 'தேதி மற்றும் வகை அடிப்படையில் உங்கள் ஸ்கேன் பதிவுகளைப் பார்க்கவும் அல்லது நீக்கவும்.',
       intelTitle: 'அச்சுறுத்தல் நுண்ணறிவு டாஷ்போர்டு',

@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import {
   Activity,
   BookOpen,
-  FileText,
   FlaskConical,
   History,
   Image as ImageIcon,
@@ -14,16 +13,11 @@ import {
   Menu,
   MessageSquare,
   MessageSquareWarning,
-  PhoneCall,
-  QrCode,
   Settings,
   Shield,
   ShieldAlert,
-  ShieldCheck,
-  Users,
   X,
 } from 'lucide-react';
-import { useAccessibility } from '../hooks/useAccessibility';
 import { useAuth } from '../hooks/useAuth';
 import type { SupportedLanguage } from '../types/scam';
 import { type PageId, UI_COPY } from '../utils/i18n';
@@ -47,17 +41,12 @@ const NAV_GROUPS: Array<{
       { id: 'scan-url', icon: Link2 },
       { id: 'scan-email', icon: Mail },
       { id: 'scan-screenshot', icon: ImageIcon },
-      { id: 'scan-qr', icon: QrCode },
-      { id: 'scan-document', icon: FileText },
-      { id: 'scan-transcript', icon: PhoneCall },
     ],
   },
   {
     label: 'Guidance & Safety',
     items: [
       { id: 'assistant', icon: MessageSquare },
-      { id: 'safety-plan', icon: ShieldCheck },
-      { id: 'family-safety', icon: Users },
       { id: 'awareness', icon: BookOpen },
       { id: 'reporting', icon: ShieldAlert },
       { id: 'settings', icon: Settings },
@@ -84,13 +73,9 @@ export function DashboardLayout({
   onLanguageChange: (lang: SupportedLanguage) => void;
   children: React.ReactNode;
 }) {
-  const { user, isDeveloper, signInWithGoogle, logout, signingIn, isDemoSession } = useAuth();
-  const { a11y, setLargeText, setHighContrast, setSimplifiedMode } = useAccessibility();
+  const { user, signInWithGoogle, logout, signingIn, isDemoSession } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const copy = UI_COPY[language] || UI_COPY.en;
-  const visibleGroups = NAV_GROUPS.filter(
-    (g) => g.label !== 'Developer Diagnostics' || Boolean(isDeveloper)
-  );
 
   const handleNav = (page: PageId) => {
     onNavigate(page);
@@ -115,7 +100,7 @@ export function DashboardLayout({
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 py-5 space-y-6" aria-label="Workspace Navigation">
-          {visibleGroups.map((group) => (
+          {NAV_GROUPS.map((group) => (
             <div key={group.label} className="space-y-1">
               <div className="px-3 text-xs font-medium text-slate-500">{group.label}</div>
               {group.items.map((item) => {
@@ -209,7 +194,7 @@ export function DashboardLayout({
               </button>
             </div>
             <nav className="flex-1 overflow-y-auto p-3 space-y-5">
-              {visibleGroups.map((group) => (
+              {NAV_GROUPS.map((group) => (
                 <div key={group.label} className="space-y-1">
                   <div className="px-3 text-xs font-medium text-slate-500">{group.label}</div>
                   {group.items.map((item) => {
@@ -263,54 +248,7 @@ export function DashboardLayout({
             </div>
           </div>
 
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Accessibility Quick Controls */}
-            <div
-              role="group"
-              aria-label="Accessibility Display Controls"
-              className="hidden sm:flex items-center gap-1 p-1 bg-[#0B1222] border border-slate-800 rounded-lg"
-            >
-              <button
-                type="button"
-                aria-pressed={a11y.largeText}
-                onClick={() => setLargeText(!a11y.largeText)}
-                title="Toggle Large Text"
-                className={`px-2 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  a11y.largeText
-                    ? 'bg-cyan-500 text-slate-950 font-semibold'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                A+
-              </button>
-              <button
-                type="button"
-                aria-pressed={a11y.highContrast}
-                onClick={() => setHighContrast(!a11y.highContrast)}
-                title="Toggle High Contrast"
-                className={`px-2 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  a11y.highContrast
-                    ? 'bg-cyan-500 text-slate-950 font-semibold'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                Contrast
-              </button>
-              <button
-                type="button"
-                aria-pressed={a11y.simplifiedMode}
-                onClick={() => setSimplifiedMode(!a11y.simplifiedMode)}
-                title="Toggle Simplified Easy-Read Mode"
-                className={`px-2 py-1 text-xs font-medium rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                  a11y.simplifiedMode
-                    ? 'bg-cyan-500 text-slate-950 font-semibold'
-                    : 'text-slate-400 hover:text-slate-100'
-                }`}
-              >
-                Easy-Read
-              </button>
-            </div>
-
+          <div className="flex items-center gap-3 shrink-0">
             {/* Language Switcher Segmented Control */}
             <div
               role="group"
@@ -336,20 +274,6 @@ export function DashboardLayout({
         </header>
 
         <main className="flex-1 px-4 sm:px-8 py-6 max-w-7xl w-full mx-auto">
-          {a11y.simplifiedMode && (
-            <div className="mb-5 flex flex-wrap items-center justify-between gap-2 bg-cyan-950/30 border border-cyan-500/40 rounded-lg px-4 py-2.5 text-xs text-cyan-200">
-              <span>
-                <strong>Easy-Read Mode Active:</strong> Plain-language scan summaries and step-by-step safety guidance are prioritized.
-              </span>
-              <button
-                type="button"
-                onClick={() => setSimplifiedMode(false)}
-                className="font-mono text-cyan-300 underline hover:text-cyan-100 cursor-pointer"
-              >
-                Standard View
-              </button>
-            </div>
-          )}
           {isDemoSession && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2 bg-amber-950/30 border border-amber-500/40 rounded-lg px-4 py-2.5 text-xs text-amber-200">
               <span>

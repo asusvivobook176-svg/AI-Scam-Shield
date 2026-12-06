@@ -165,65 +165,14 @@ export interface EmailContextInput {
   attachmentNames?: string[];
 }
 
-import type { BrandImpersonationFinding, PatternFamilyMatch } from '../../../src/types/scam.ts';
-import { detectBrandImpersonation } from './brandDetector.ts';
-
 export interface RuleDetectionResult {
   ruleScore: number;
   indicators: ScamIndicator[];
   extractedUrls: string[];
   categoryHint: string;
-  matchedPatternFamilies: PatternFamilyMatch[];
-  brandImpersonations: BrandImpersonationFinding[];
 }
 
 const FREE_WEBMAIL_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'proton.me', 'rediffmail.com']);
-
-interface PatternFamilySpec {
-  id: string;
-  name: string;
-  ruleIds: string[];
-  explanation: string;
-}
-
-const PATTERN_FAMILIES: PatternFamilySpec[] = [
-  {
-    id: 'urgency_pressure',
-    name: 'Artificial Urgency & Time Pressure',
-    ruleIds: ['urgency_deadline'],
-    explanation: 'Pushes artificial deadlines ("within 2 hours", "final reminder") to discourage independent verification.',
-  },
-  {
-    id: 'fear_threat',
-    name: 'Fear, Suspension & Legal Intimidation',
-    ruleIds: ['legal_account_threat', 'hi_account_arrest_threat', 'ta_account_arrest_threat'],
-    explanation: 'Threatens account freeze, service disconnection, or cyber-police arrest to trigger panic.',
-  },
-  {
-    id: 'otp_credential_harvest',
-    name: 'Credential, OTP & KYC Harvesting',
-    ruleIds: ['otp_credential_harvest', 'hi_otp_kyc_demand', 'ta_otp_kyc_demand'],
-    explanation: 'Solicits OTPs, banking PINs, passwords, or Aadhaar/PAN details.',
-  },
-  {
-    id: 'payment_diversion',
-    name: 'Advance-Fee & Reverse-UPI Diversion',
-    ruleIds: ['upi_payment_trap', 'hi_upi_reward_job_trap', 'ta_upi_reward_job_trap'],
-    explanation: 'Requires paying upfront fees, entering UPI PINs for "refunds", or buying gift cards/crypto.',
-  },
-  {
-    id: 'unrealistic_reward',
-    name: 'Unrealistic Lottery, Prize & Task Payout',
-    ruleIds: ['unrealistic_reward', 'fake_job_wfh'],
-    explanation: 'Lures victims with unexpected prizes, guaranteed profit returns, or inflated daily task wages.',
-  },
-  {
-    id: 'remote_access_hijack',
-    name: 'Remote Device Takeover / Malware Delivery',
-    ruleIds: ['remote_access_trap', 'dangerous_attachment_ref'],
-    explanation: 'Attempts remote-access tool installation or malicious APK/executable payload execution.',
-  },
-];
 
 export function runRuleDetection(text: string, emailContext?: EmailContextInput): RuleDetectionResult {
   const combinedText = [
@@ -237,7 +186,6 @@ export function runRuleDetection(text: string, emailContext?: EmailContextInput)
     .join('\n');
 
   const indicators: ScamIndicator[] = [];
-  const matchedRuleIds = new Set<string>();
   let rawScore = 0;
   let primaryCategory = 'General Suspicious Content';
   let highestWeight = 0;
@@ -245,7 +193,6 @@ export function runRuleDetection(text: string, emailContext?: EmailContextInput)
   for (const rule of RULES) {
     const match = combinedText.match(rule.pattern);
     if (match) {
-      matchedRuleIds.add(rule.id);
       rawScore += rule.weight;
       if (rule.weight > highestWeight) {
         highestWeight = rule.weight;
@@ -299,64 +246,8 @@ export function runRuleDetection(text: string, emailContext?: EmailContextInput)
   }
 
   const extractedUrls = extractUrlsFromText(combinedText);
-
-  // Brand impersonation detector (requires domain/sender corroboration rather than bare brand mention)
-  const brandReport = detectBrandImpersonation({
-    text: combinedText,
-    senderEmail: emailContext?.senderEmail,
-    senderName: emailContext?.senderName,
-    subject: emailContext?.subject,
-    urls: extractedUrls,
-  });
-  for (const bInd of brandReport.indicators) {
-    if (!indicators.some((i) => i.evidence.toLowerCase() === bInd.evidence.toLowerCase() && i.name === bInd.name)) {
-      indicators.push(bInd);
-      rawScore += 18;
-    }
-  }
-
   if (extractedUrls.length > 0 && indicators.length > 0) {
     rawScore += 6;
-  }
-
-  // Multi-signal corroboration guard:
-  // Isolated urgency or isolated bare brand name WITHOUT links, credentials, threats, or payments must remain Low risk.
-  const onlyUrgency =
-    matchedRuleIds.size === 1 &&
-    matchedRuleIds.has('urgency_deadline') &&
-    extractedUrls.length === 0 &&
-    brandReport.indicators.length === 0 &&
-    indicators.length === 1;
-
-  if (onlyUrgency) {
-    rawScore = Math.min(rawScore, 16);
-  }
-
-  // Build Scam Pattern Family matches
-  const matchedPatternFamilies: PatternFamilyMatch[] = [];
-  for (const fam of PATTERN_FAMILIES) {
-    const matched = fam.ruleIds.filter((id) => matchedRuleIds.has(id));
-    if (matched.length > 0) {
-      const matchingIndicators = indicators
-        .filter((i) => matched.some((rid) => RULES.find((r) => r.id === rid)?.name === i.name))
-        .map((i) => i.evidence);
-      matchedPatternFamilies.push({
-        id: fam.id,
-        name: fam.name,
-        confidence: Number(Math.min(0.95, 0.55 + matched.length * 0.15 + (indicators.length > 1 ? 0.15 : 0)).toFixed(2)),
-        matchedSignals: matchingIndicators.length > 0 ? matchingIndicators : matched,
-        explanation: fam.explanation,
-      });
-    }
-  }
-  if (brandReport.indicators.length > 0) {
-    matchedPatternFamilies.push({
-      id: 'authority_impersonation',
-      name: 'Brand & Authority Impersonation',
-      confidence: 0.88,
-      matchedSignals: brandReport.indicators.map((i) => i.evidence),
-      explanation: 'Confirmed domain or sender mismatch against canonical brand or government domains.',
-    });
   }
 
   return {
@@ -364,8 +255,5 @@ export function runRuleDetection(text: string, emailContext?: EmailContextInput)
     indicators,
     extractedUrls,
     categoryHint: indicators.length > 0 ? primaryCategory : 'No Clear Scam Pattern Detected',
-    matchedPatternFamilies,
-    brandImpersonations: brandReport.findings,
   };
 }
-
